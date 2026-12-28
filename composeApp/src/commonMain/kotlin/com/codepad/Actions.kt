@@ -55,7 +55,8 @@ import androidx.compose.ui.unit.*
             cmd("Fold preview","جمع کردن کد"){s.modal="fold"}
             if(wide && s.docs.size>1) cmd("Split editor","ویرایش دو ستونه"){s.compare=if(s.compare==null)s.docs.firstOrNull{it!=d} else null}
             cmd("Focus mode","حالت تمرکز"){s.focus=true}
-            if(g.supportsExecution)cmd("Run PHP or Java","اجرای PHP یا Java"){s.modal="run"}
+            cmd("Preview","پیش‌نمایش زنده"){s.preview=!s.preview}
+            if(g.supportsExecution)cmd("Run locally","اجرای محلی"){s.modal="run"}
             cmd("Settings","تنظیمات"){s.modal="settings"}
             a.forEach{(label,op)-> TextButton({close();op()},Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f))}}
         }
@@ -86,9 +87,16 @@ import androidx.compose.ui.unit.*
             }
             Text(foldedPreview(d.field.text,collapsed),fontFamily=codeFont.current)
         }
+        "browser"->Sheet(tr("Browser preview","پیش‌نمایش در مرورگر"),close){
+            Text(tr("Only enable scripts for trusted documents.","اجرای اسکریپت فقط برای فایل مورداعتماد."))
+            for(enabled in listOf(false,true)) TextButton({
+                close()
+                if(!g.openWeb(webPage(d.field.text,d.extension,enabled)))s.notice="Preview failed"
+            }){Text(if(enabled)tr("Allow JavaScript once","اجازهٔ یک‌باره به جاوااسکریپت") else tr("Static","بدون اجرای کد"))}
+        }
         "run"->Sheet(tr("Local execution","اجرای محلی"),close){
             Text(tr("Run trusted code only. It has your user permissions.","فقط کد مورداعتماد را اجرا کنید. کد به فایل‌های حساب شما دسترسی دارد."))
-            Button({close();g.execute(d){s.output=it;s.modal="output"}}){Text(tr("Run","اجرا"))}
+            Button({close();s.output="…";s.modal="output";g.execute(d){s.output=it;s.modal="output"}}){Text(tr("Run","اجرا"))}
         }
         "output"->Sheet(tr("Output","خروجی"),close){Text(s.output,fontFamily=codeFont.current)}
     }

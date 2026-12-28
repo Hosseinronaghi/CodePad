@@ -14,6 +14,7 @@ class Session(val gateway: FileGateway) {
     var showFiles by mutableStateOf(false)
     var refresh by mutableIntStateOf(0)
     var output by mutableStateOf("")
+    var preview by mutableStateOf(false)
     var compare by mutableStateOf<EditorDocument?>(null)
     val parents = mutableStateListOf<String>()
     var focus by mutableStateOf(false)

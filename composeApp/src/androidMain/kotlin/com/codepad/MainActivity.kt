@@ -139,6 +139,20 @@ fun rememberAndroidFileGateway(): FileGateway {
             override fun deleteEntry(path: String): Boolean = runCatching {
                 android.provider.DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(path))
             }.getOrDefault(false)
+            override val embeddedWeb=true
+            @Composable override fun Render(page:String) {
+                androidx.compose.ui.viewinterop.AndroidView(factory={ ctx -> android.webkit.WebView(ctx).apply {
+                    settings.javaScriptEnabled=false
+                    settings.allowFileAccess=false
+                    settings.allowContentAccess=false
+                    settings.blockNetworkLoads=true
+                    webViewClient=object:android.webkit.WebViewClient(){
+                        override fun shouldOverrideUrlLoading(view:android.webkit.WebView,request:android.webkit.WebResourceRequest)=true
+                    }
+                }},update={view->
+                    if(view.tag!=page){view.tag=page;view.loadDataWithBaseURL(null,page,"text/html","UTF-8",null)}
+                },onRelease={it.destroy()})
+            }
             override val supportsOpen = true
             override fun open(onResult: (OpenedFile?) -> Unit) {
                 openCallback = onResult

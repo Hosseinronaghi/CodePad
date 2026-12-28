@@ -56,34 +56,59 @@ private class DesktopGateway : FileGateway {
         val file = File(path)
         file.isFile && file.delete()
     }.getOrDefault(false)
+    override val canBrowse=true
+    override fun openWeb(page:String)=runCatching {
+        val temp=File.createTempFile("codepad-preview-",".html")
+        temp.deleteOnExit()
+        temp.writeText(page)
+        java.awt.Desktop.getDesktop().browse(temp.toURI())
+        true
+    }.getOrDefault(false)
     override val supportsExecution = true
     override fun execute(document: EditorDocument, onResult: (String) -> Unit) {
         // Executes user-authored code only after the Run button is pressed.
         // This is NOT a security sandbox; use only trusted source files.
+        val code = document.field.text
+        val extension = document.extension
         Thread {
-            val extension = document.extension
             val directory = Files.createTempDirectory("codepad-execute-").toFile()
             try {
                 val output = when (extension) {
+                    "py","js","lua","rb","sh" -> {
+                        val tool=mapOf("py" to (if(System.getProperty("os.name").startsWith("Windows"))"python" else "python3"),
+                            "js" to "node","lua" to "lua","rb" to "ruby","sh" to "bash").getValue(extension)
+                        val file=File(directory,"main.$extension")
+                        file.writeText(code)
+                        runProgram(listOf(tool,file.absolutePath),directory)
+                    }
+                    "c","cpp","rs","go" -> {
+                        val file=File(directory,"main.$extension")
+                        file.writeText(code)
+                        val binary=File(directory,"main"+if(System.getProperty("os.name").startsWith("Windows"))".exe" else "")
+                        val tool=mapOf("c" to "gcc","cpp" to "g++","rs" to "rustc","go" to "go").getValue(extension)
+                        val args=if(extension=="go") listOf(tool,"build","-o",binary.absolutePath,file.absolutePath) else listOf(tool,file.absolutePath,"-o",binary.absolutePath)
+                        val result=runProgram(args,directory)
+                        if(result.first==0)runProgram(listOf(binary.absolutePath),directory) else result
+                    }
                     "php" -> {
                         val source = File(directory, "snippet.php")
-                        source.writeText(document.field.text, Charsets.UTF_8)
+                        source.writeText(code, Charsets.UTF_8)
                         runProgram(listOf("php", source.absolutePath), directory)
                     }
                     "java" -> {
-                        val className = Regex("\\bpublic\\s+class\\s+(\\w+)").find(document.field.text)?.groupValues?.get(1)
-                            ?: Regex("\\bclass\\s+(\\w+)").find(document.field.text)?.groupValues?.get(1)
+                        val className = Regex("\\bpublic\\s+class\\s+(\\w+)").find(code)?.groupValues?.get(1)
+                            ?: Regex("\\bclass\\s+(\\w+)").find(code)?.groupValues?.get(1)
                             ?: "Main"
                         if (!className.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) "Invalid Java class name"
                         else {
                             val source = File(directory, className + ".java")
-                            source.writeText(document.field.text, Charsets.UTF_8)
+                            source.writeText(code, Charsets.UTF_8)
                             val compile = runProgram(listOf("javac", source.absolutePath), directory)
                             if (compile.first != 0) compile.second
                             else runProgram(listOf("java", "-cp", directory.absolutePath, className), directory).second
                         }
                     }
-                    else -> "Choose a .php or .java file to run."
+                    else -> "Supported: PHP, Java, Python, JS, C, C++, Rust, Go, Ruby, Lua, Bash."
                 }
                 onResult(if (output is Pair<*, *>) output.second.toString() else output.toString())
             } catch (e: Exception) {
@@ -133,14 +158,17 @@ private class DesktopGateway : FileGateway {
     }
 }
 
-private fun runProgram(command: List<String>, folder: File): Pair<Int, String> {
+internal fun runProgram(command: List<String>, folder: File): Pair<Int, String> {
     val process = ProcessBuilder(command).directory(folder).redirectErrorStream(true).start()
-    val output = StringBuilder()
+    process.outputStream.close()
+    val output = StringBuffer()
     val reader = Thread {
         process.inputStream.bufferedReader().use { stream ->
+            val chars=CharArray(4096)
             while (true) {
-                val line = stream.readLine() ?: break
-                if (output.length < 100_000) output.appendLine(line)
+                val n=stream.read(chars)
+                if(n<0)break
+                if(output.length<100000)output.append(chars,0,minOf(n,100000-output.length))
             }
         }
     }
@@ -148,6 +176,7 @@ private fun runProgram(command: List<String>, folder: File): Pair<Int, String> {
     reader.start()
     val done = process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)
     if (!done) {
+        process.descendants().forEach { it.destroyForcibly() }
         process.destroyForcibly()
         reader.join(1000)
         return -1 to "Execution timed out after 10 seconds."

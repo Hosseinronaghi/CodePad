@@ -69,6 +69,10 @@ interface FileGateway {
     fun chooseFolder(onResult: (String?) -> Unit) = onResult(null)
     fun listFolder(path: String): List<FolderEntry> = emptyList()
     fun readEntry(path: String): OpenedFile? = null
+    val embeddedWeb get()=false
+    val canBrowse get()=false
+    fun openWeb(page:String):Boolean=false
+    @androidx.compose.runtime.Composable fun Render(page:String) {}
     val supportsExecution: Boolean get() = false
     fun execute(document: EditorDocument, onResult: (String) -> Unit) { onResult("Code execution is not available on this platform.") }
     fun renameEntry(path:String,name:String):Boolean=false

@@ -87,10 +87,11 @@ import kotlinx.coroutines.delay
                         Column(Modifier.weight(1f)) {
                             if(!s.focus) Tabs(s)
                             if(s.search) SearchBar(s,d)
+                            if(s.preview && !wide)PreviewPane(s,Modifier.fillMaxWidth().weight(.75f))
                             Row(Modifier.weight(1f)) {
                                 key(d.id){EditorPane(d,p,Modifier.weight(1f))}
                                 val other=s.compare
-                                if(wide && other!=null && other!=d){
+                                if(s.preview && wide)PreviewPane(s,Modifier.weight(1f).fillMaxHeight()) else if(wide && other!=null && other!=d){
                                     VerticalDivider()
                                     key("second",other.id){EditorPane(other,p,Modifier.weight(1f))}
                                 }
