@@ -38,6 +38,7 @@ kotlin {
         commonTest.dependencies { implementation(kotlin("test")) }
         androidMain.dependencies {
             implementation(libs.activity.compose)
+            implementation("androidx.javascriptengine:javascriptengine:1.0.0")
             implementation(libs.core.ktx)
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }

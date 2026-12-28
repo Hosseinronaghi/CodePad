@@ -171,6 +171,13 @@ fun rememberAndroidFileGateway(): FileGateway {
                 androidx.activity.compose.BackHandler(enabled=enabled,onBack=action)
             }
             override val embeddedWeb=true
+            override val cloud=WebSync()
+            override val javascriptOnly=true
+            override val supportsExecution get()=runCatching{androidx.javascriptengine.JavaScriptSandbox.isSupported()}.getOrDefault(false)
+            override fun execute(document:EditorDocument,onResult:(String)->Unit) {
+                val source=document.field.text
+                io.launch { onResult(withContext(Dispatchers.IO){evaluateJs(context.applicationContext,source)}) }
+            }
             @Composable override fun Render(page:String) {
                 androidx.compose.ui.viewinterop.AndroidView(factory={ ctx -> android.webkit.WebView(ctx).apply {
                     settings.javaScriptEnabled=false

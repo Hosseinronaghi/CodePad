@@ -39,6 +39,7 @@ jobs:
           pin=$(python -c 'import sys; from scripts.sign_update import signer; print(signer(sys.argv[1], "CodePad.apk"))' "$tools")
           test "${#pin}" = 64
           test "$pin" = "$(echo "$EXPECTED" | tr -d ':' | tr A-F a-f)"
+          test "$pin" = "$(cat scripts/release.sha256)"
           sha256sum CodePad.apk > CodePad.apk.sha256
       - uses: actions/upload-artifact@v4
         with:

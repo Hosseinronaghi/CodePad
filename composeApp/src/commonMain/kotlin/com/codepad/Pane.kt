@@ -61,20 +61,23 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
     val pairs=remember(txt,d.extension){if(txt.length<=80000)analyse(txt,d.extension).pairs else emptyMap()}
     val match=if(at in pairs) at else if(at-1 in pairs) at-1 else -1
     val ranges=d.ranges.toList()
-    val transform=remember(ranges,d.extension,light,match,pairs,custom,custom?.get("keyword",""),custom?.get("numberColor","")){
+    val fold=d.fold
+    val transform=remember(fold,ranges,d.extension,light,match,pairs,custom,custom?.get("keyword",""),custom?.get("numberColor","")){
         VisualTransformation { value ->
             val shaded=if(value.length>180000)value else highlighted(value.text,d.extension,light,custom)
-            TransformedText(if(match<0 && ranges.isEmpty())shaded else buildAnnotatedString {
+            val styled=if(match<0 && ranges.isEmpty())shaded else buildAnnotatedString {
                 append(shaded)
                 for(r in ranges) if(r.max<=value.length)addStyle(SpanStyle(background=scheme.primary.copy(alpha=.30f)),r.min,r.max)
                 for(i in listOfNotNull(match,pairs[match]))if(i in value.indices)addStyle(SpanStyle(background=scheme.primary.copy(alpha=.28f)),i,i+1)
-            },OffsetMapping.Identity)
+            }
+            if(fold!=null && fold.until<=styled.length)TransformedText(fold.project(styled),fold)
+            else TransformedText(styled,OffsetMapping.Identity)
         }
     }
     LaunchedEffect(scroll.value,x.value){d.vertical=scroll.value;d.horizontal=x.value}
-    LaunchedEffect(d.field.selection,layout){
+    LaunchedEffect(d.field.selection,layout,fold){
         val l=layout ?: return@LaunchedEffect
-        val rect=l.getCursorRect(d.field.selection.end.coerceAtMost(l.layoutInput.text.length))
+        val rect=l.getCursorRect((fold?.originalToTransformed(d.field.selection.end) ?: d.field.selection.end).coerceIn(0,l.layoutInput.text.length).coerceAtMost(l.layoutInput.text.length))
         if(rect.top<scroll.value) scroll.scrollTo(rect.top.toInt())
         else if(rect.bottom>scroll.value+scroll.viewportSize-20)scroll.scrollTo(rect.bottom.toInt()-scroll.viewportSize+30)
     }
@@ -91,22 +94,28 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
                 }while(event.changes.any{it.pressed})
             }
         }) {
+            if(fold!=null)TextButton({d.fold=null},Modifier.fillMaxWidth()){
+                Text(tr("Expand hidden lines","باز کردن خط‌های جمع‌شده"))
+            }
             Row(Modifier.weight(1f).fillMaxWidth()){
                 if(p.flag("line_numbers")){
                     val measure=rememberTextMeasurer()
                     Canvas(Modifier.width(if(lines.size<1000)46.dp else 66.dp).fillMaxHeight().background(scheme.surface)
-                        .pointerInput(layout,lines){detectTapGestures{pt->
+                        .pointerInput(layout,lines,fold){detectTapGestures{pt->
                             val l=layout ?: return@detectTapGestures
                             val offset=l.getLineStart(l.getLineForVerticalPosition(pt.y+scroll.value-12.dp.toPx()))
-                            val n=lines.binarySearch(offset).let{if(it<0)-it-2 else it}
+                            val n=lines.binarySearch(fold?.transformedToOriginal(offset) ?: offset).let{if(it<0)-it-2 else it}
                             if(!d.bookmarks.remove(n))d.bookmarks.add(n)
                         }}){
                         val l=layout ?: return@Canvas
                         val y=12.dp.toPx()-scroll.value
                         val start=l.getLineStart(l.getLineForVerticalPosition(-y))
-                        var i=lines.binarySearch(start).let{if(it<0)-it-1 else it}
-                        while(i<lines.size && lines[i]<=l.layoutInput.text.length) {
-                            val top=y+l.getLineTop(l.getLineForOffset(lines[i]))
+                        var i=lines.binarySearch(fold?.transformedToOriginal(start) ?: start).let{if(it<0)-it-1 else it}
+                        while(i<lines.size) {
+                            if(fold?.contains(lines[i])==true || (fold!=null && lines[i]==fold.until)){i++;continue}
+                            val index=fold?.originalToTransformed(lines[i]) ?: lines[i]
+                            if(index>l.layoutInput.text.length)break
+                            val top=y+l.getLineTop(l.getLineForOffset(index))
                             if(top>size.height)break
                             val label=measure.measure((i+1).toString(),style.copy(color=if(i==row)scheme.primary else scheme.onSurfaceVariant))
                             drawText(label,topLeft=Offset(size.width-label.size.width-8.dp.toPx(),top))

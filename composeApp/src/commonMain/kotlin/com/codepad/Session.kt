@@ -94,7 +94,7 @@ fun ObserveSession(s: Session, interval:Long,writeThrough:Boolean) {
     DisposableEffect(s) {
         s.gateway.dropped = s::accept
         s.gateway.flush = s::flush
-        onDispose { s.flush(); s.gateway.flush={};s.gateway.dropped={} }
+        onDispose { s.gateway.terminal?.stop();s.gateway.cloud?.disconnect();s.flush(); s.gateway.flush={};s.gateway.dropped={} }
     }
     s.docs.forEach { d ->
         key(d.id) {

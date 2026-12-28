@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.*
         }})
     PortableDialog(s,p,close)
     ServiceDialog(s,close)
+    AdvancedTools(s,close)
     ProjectDialog(s,close)
     LanguageDialogs(s,p,close)
     when(s.modal){
@@ -68,13 +69,16 @@ import androidx.compose.ui.unit.*
             cmd("Edit all occurrences","ویرایش همهٔ موارد انتخابی"){s.modal="occurrences"}
             cmd("Move tab left","انتقال تب به چپ"){val n=s.docs.indexOf(d);if(n>0)s.docs.add(n-1,s.docs.removeAt(n))}
             cmd("Move tab right","انتقال تب به راست"){val n=s.docs.indexOf(d);if(n<s.docs.lastIndex)s.docs.add(n+1,s.docs.removeAt(n))}
-            cmd("Fold preview","جمع کردن کد"){s.modal="fold"}
+            cmd("Fold code","جمع کردن کد"){s.modal="fold"}
             if(wide && s.docs.size>1) cmd("Split editor","ویرایش دو ستونه"){s.secondFocused=false;s.compare=if(s.compare==null)s.docs.firstOrNull{it!=d} else null}
             cmd("Focus mode","حالت تمرکز"){s.focus=true}
             cmd("Preview","پیش‌نمایش زنده"){s.secondFocused=false;s.preview=!s.preview}
-            if(g.supportsExecution)cmd("Run locally","اجرای محلی"){s.modal="run"}
+            if(g.supportsExecution && (!g.javascriptOnly || d.extension in listOf("js","mjs")))cmd("Run locally","اجرای محلی"){s.modal="run"}
+            if(g.cloud!=null)cmd("Cloud sync","همگام‌سازی ابری"){s.modal="cloud"}
             if(g.services){
                 cmd("Git and Terminal","گیت و ترمینال"){s.modal="console"}
+                cmd("Type checks","بررسی نوع و خطای کامپایل"){s.modal="inspect"}
+                if(g.terminal!=null)cmd("Interactive shell","ترمینال تعاملی"){s.modal="terminal"}
                 cmd("WebDAV / SFTP / FTP","WebDAV / SFTP / FTP"){s.modal="dav"}
                 cmd("AI assistant","دستیار کدنویسی"){s.modal="model"}
             }
@@ -107,6 +111,13 @@ import androidx.compose.ui.unit.*
                     FilterChip(i in collapsed,{collapsed=if(i in collapsed)collapsed-i else collapsed+i},{Text((i+1).toString())})
                 }
             }
+            val block=detectFoldBlocks(d.field.text).firstOrNull{it.startLine in collapsed}
+            if(block!=null)Button({
+                d.fold=null
+                d.goto(block.startLine)
+                d.fold=foldMapper(d.field.text,block)
+                close()
+            }){Text(tr("Edit with first selected block folded","ویرایش با اولین بخش انتخاب‌شدهٔ بسته"))}
             Text(foldedPreview(d.field.text,collapsed),fontFamily=codeFont.current)
         }
         "browser"->Sheet(tr("Browser preview","پیش‌نمایش در مرورگر"),close){
@@ -117,8 +128,9 @@ import androidx.compose.ui.unit.*
             }){Text(if(enabled)tr("Allow JavaScript once","اجازهٔ یک‌باره به جاوااسکریپت") else tr("Static","بدون اجرای کد"))}
         }
         "run"->Sheet(tr("Local execution","اجرای محلی"),close){
+            if(g.javascriptOnly) Text(tr("JavaScript · isolated · 5 seconds","جاوااسکریپت · محیط جداگانه · ۵ ثانیه"))
             Text(tr("Run trusted code only. It has your user permissions.","فقط کد مورداعتماد را اجرا کنید. کد به فایل‌های حساب شما دسترسی دارد."))
-            Button({close();s.output="…";s.modal="output";g.execute(d){s.output=it;s.modal="output"}}){Text(tr("Run","اجرا"))}
+            Button({close();s.output="…";s.modal="output";g.execute(d){s.output=it}}){Text(tr("Run","اجرا"))}
         }
         "output"->Sheet(tr("Output","خروجی"),close){Text(s.output,fontFamily=codeFont.current)}
     }

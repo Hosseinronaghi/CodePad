@@ -58,6 +58,9 @@ private class DesktopGateway : FileGateway {
     }.getOrDefault(false)
     override var dropped:(OpenedFile)->Unit = {}
     override val services=true
+    override val terminal=DesktopShell()
+    override val cloud=DesktopCloud()
+    override fun inspectCode(name:String,text:String)=typeReport(name,text)
     override fun command(dir:String?,tool:String,input:String)=console(dir,tool,input)
     override fun ask(endpoint:String,model:String,key:String,task:String,code:String)=askService(endpoint,model,key,task,code)
     override fun remote(endpoint:String,user:String,pass:String,upload:String?)=dav(endpoint,user,pass,upload)

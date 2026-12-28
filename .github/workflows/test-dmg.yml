@@ -33,7 +33,7 @@ jobs:
           trap 'hdiutil detach "$root"' EXIT
           plist="$root/CodePad.app/Contents/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.codepad.editor
-          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 1.0.13
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 1.0.14
           file "$root/CodePad.app/Contents/MacOS/CodePad"
           ditto "$root/CodePad.app" "$RUNNER_TEMP/CodePad.app"
       - uses: actions/upload-artifact@v4

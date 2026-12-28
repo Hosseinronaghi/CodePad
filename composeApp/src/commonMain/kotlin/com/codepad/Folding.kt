@@ -46,3 +46,29 @@ fun foldedPreview(text: String, collapsedLines: Set<Int>): String {
     }
     return output.joinToString("\n")
 }
+
+/** A folded document keeps its original source, offsets, undo records and file bytes. */
+class FoldMap(val from:Int, val until:Int):androidx.compose.ui.text.input.OffsetMapping {
+    init { require(from>=0 && until>from) }
+    override fun originalToTransformed(offset:Int)=when {
+        offset<=from -> offset
+        offset<until -> from
+        else -> offset-(until-from)+1
+    }
+    override fun transformedToOriginal(offset:Int)=if(offset<=from)offset else offset+(until-from)-1
+    fun project(src:androidx.compose.ui.text.AnnotatedString)=androidx.compose.ui.text.buildAnnotatedString {
+        append(src.subSequence(0,from))
+        append("…")
+        append(src.subSequence(until,src.length))
+    }
+    fun contains(offset:Int)=offset>from && offset<until
+    fun intersects(start:Int,end:Int)=start<until && end>from
+}
+fun foldMapper(text:String, block:FoldBlock):FoldMap? {
+    val starts=mutableListOf(0)
+    text.forEachIndexed{i,c->if(c=='\n')starts.add(i+1)}
+    val a=(starts.getOrNull(block.startLine+1) ?: return null)-1
+    val b=text.indexOf('\n',starts.getOrNull(block.endLine) ?: return null).let{if(it<0)text.length else it}
+    if(a<0 || b<=a)return null
+    return FoldMap(if(a>0 && text[a-1]=='\r')a-1 else a,if(b>0 && text[b-1]=='\r')b-1 else b)
+}

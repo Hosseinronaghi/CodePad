@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.TextFieldValue
 
 class EditorDocument(val id: Long, initialName: String, initialText: String = "", initialToken: String? = null, initialEncoding: String = "UTF-8") {
+    var fold by mutableStateOf<FoldMap?>(null)
     val macro=EditMacro()
     val ranges=androidx.compose.runtime.mutableStateListOf<androidx.compose.ui.text.TextRange>()
     val bookmarks = androidx.compose.runtime.mutableStateListOf<Int>()
@@ -32,6 +33,22 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
 
     fun edit(next: TextFieldValue) {
         if (next == field) return
+        val hidden=fold
+        if(hidden!=null) {
+            if(next.text!=field.text){
+                val prefix=field.text.commonPrefixWith(next.text).length
+                val suffix=field.text.commonSuffixWith(next.text).length.coerceAtMost(minOf(field.text.length,next.text.length)-prefix)
+                if(hidden.intersects(prefix,field.text.length-suffix)){
+                    fold=null
+                    return
+                }
+                if(prefix<=hidden.from) {
+                    val delta=next.text.length-field.text.length
+                    fold=FoldMap(hidden.from+delta,hidden.until+delta)
+                }
+            }
+            if(fold?.intersects(next.selection.min,next.selection.max)==true)fold=null
+        }
         macro.record(field,next)
         if (next.text != field.text) {
             ranges.clear()
@@ -43,6 +60,7 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
         syncHistory()
     }
     fun undo() {
+        fold=null
         if (undoStack.isEmpty()) return
         redoStack.addLast(field)
         ranges.clear()
@@ -50,6 +68,7 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
         syncHistory()
     }
     fun redo() {
+        fold=null
         if (redoStack.isEmpty()) return
         undoStack.addLast(field)
         ranges.clear()
@@ -80,6 +99,10 @@ interface FileGateway {
     fun openWeb(page:String):Boolean=false
     @androidx.compose.runtime.Composable fun Render(page:String) {}
     val services get()=false
+    val terminal:ShellSession? get()=null
+    val cloud:CloudClient? get()=null
+    val javascriptOnly get()=false
+    fun inspectCode(name:String,text:String):String=error("No compiler")
     fun command(dir:String?,tool:String,input:String):String=error("Unavailable")
     fun ask(endpoint:String,model:String,key:String,task:String,code:String):String=error("Unavailable")
     fun remote(endpoint:String,user:String,pass:String,upload:String?):String=error("Unavailable")

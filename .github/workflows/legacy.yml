@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/codepad-1.0]
-    paths: ['.github/workflows/legacy.yml', 'scripts/legacy.sh']
+    paths: ['.github/workflows/legacy.yml', 'scripts/legacy.sh', 'gradle.properties']
 permissions:
   contents: read
 concurrency:
