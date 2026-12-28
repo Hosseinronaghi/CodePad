@@ -1,6 +1,7 @@
 package com.codepad
 
 import android.net.Uri
+import android.provider.DocumentsContract as DC
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -112,10 +113,28 @@ fun rememberAndroidFileGateway(): FileGateway {
                 } ?: "document.txt"
                 OpenedFile(name, decoded.text, path, decoded.encoding)
             }.getOrNull()
+            private fun parentUri(path:String):Uri {
+                val uri=Uri.parse(path)
+                return if(DC.isDocumentUri(context,uri))uri else DC.buildDocumentUriUsingTree(uri,DC.getTreeDocumentId(uri))
+            }
+            override fun renameEntry(path:String,name:String)=runCatching {
+                validLeaf(name) && DC.renameDocument(context.contentResolver,Uri.parse(path),name)!=null
+            }.getOrDefault(false)
+            override fun transfer(path:String,to:String,name:String,move:Boolean)=runCatching {
+                require(validLeaf(name) && listFolder(to).none{it.name==name})
+                val r=context.contentResolver
+                val src=Uri.parse(path)
+                val bytes=r.openInputStream(src)!!.bounded()
+                val dest=DC.createDocument(r,parentUri(to),r.getType(src) ?: "application/octet-stream",name) ?: return false
+                check(identity(dest.toString())!=identity(path))
+                r.openOutputStream(dest,"wt")!!.use { it.write(bytes) }
+                check(r.openInputStream(dest)!!.bounded().contentEquals(bytes))
+                !move || (r.openInputStream(src)!!.bounded().contentEquals(bytes) && deleteEntry(path))
+            }.getOrDefault(false)
             override fun createFolder(path: String, name: String): Boolean = runCatching {
                 require(name.isNotBlank() && '/' !in name && '\\' !in name)
                 android.provider.DocumentsContract.createDocument(context.contentResolver,
-                    Uri.parse(path), android.provider.DocumentsContract.Document.MIME_TYPE_DIR, name) != null
+                    parentUri(path), android.provider.DocumentsContract.Document.MIME_TYPE_DIR, name) != null
             }.getOrDefault(false)
             override fun deleteEntry(path: String): Boolean = runCatching {
                 android.provider.DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(path))

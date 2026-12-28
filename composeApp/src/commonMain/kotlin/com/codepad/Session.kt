@@ -39,6 +39,7 @@ class Session(val gateway: FileGateway) {
     fun existing(path:String) = docs.firstOrNull { it.fileToken?.let(gateway::identity)==gateway.identity(path) }
     fun accept(file:OpenedFile?) {
         file ?: return
+        file.token?.let{gateway.rememberPath("recent",it)}
         val found = file.token?.let(::existing)
         if(found!=null) { id=found.id; return }
         val d = EditorDocument(next++,file.name,file.text,file.token,file.encoding)
@@ -69,6 +70,8 @@ class Session(val gateway: FileGateway) {
         val callback:(String?)->Unit = { token ->
             busy=false
             if(token!=null) {
+                gateway.rememberPath("recent",token)
+                refresh++
                 d.markSaved(token,text,gateway.displayName(token) ?: d.name,charset)
                 notice=if(gateway.writeDraft(d.id,d.snapshot())) "Saved" else "Recovery failed"
                 if(!d.isDirty) done()

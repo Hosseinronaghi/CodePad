@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.*
             TextButton({s.closing=null}){Text(tr("Cancel","لغو"))}
             TextButton({s.close(closing);s.closing=null}){Text(tr("Discard","دور انداختن"),color=MaterialTheme.colorScheme.error)}
         }})
+    ProjectDialog(s,close)
     when(s.modal){
         "settings"->Settings(p,close)
         "commands"->Sheet(tr("Commands","فرمان‌ها"),close){
@@ -31,6 +32,9 @@ import androidx.compose.ui.unit.*
             fun cmd(en:String,fa:String,op:()->Unit){if(value.isBlank()||en.contains(value,true)||fa.contains(value))a.add((if(p.fa)fa else en) to op)}
             cmd("New file","فایل جدید"){s.create()}
             if(g.supportsOpen)cmd("Open file","باز کردن فایل"){g.open(s::accept)}
+            cmd("New from template","جدید از الگو"){s.modal="templates"}
+            if(g.supportsOpen)cmd("Recents and favorites","اخیر و برگزیده"){s.modal="recent"}
+            if(s.folder!=null)cmd("Find in project","جست‌وجو در پروژه"){s.modal="projectSearch"}
             cmd("Save As","ذخیره با نام دیگر"){s.save(copy=true)}
             cmd("Undo","واگرد"){d.undo()}
             cmd("Redo","بازانجام"){d.redo()}
@@ -98,6 +102,7 @@ fun EditorDocument.goto(n:Int) {
     val list=remember(folder,s.refresh){folder?.let(g::listFolder).orEmpty()}
     var query by remember(folder){ mutableStateOf("") }
     var remove by remember {mutableStateOf<FolderEntry?>(null)}
+    var confirm by remember {mutableStateOf(false)}
     var adding by remember {mutableStateOf(false)}
     var name by remember {mutableStateOf("")}
     Column(Modifier.fillMaxSize().padding(8.dp)){
@@ -107,6 +112,8 @@ fun EditorDocument.goto(n:Int) {
         }
         if(folder!=null) {
             Row(Modifier.horizontalScroll(rememberScrollState())){
+                TextButton({s.modal="projectSearch"}){Text(tr("Find","یافتن"))}
+                if(g.supportsArchive) TextButton({s.notice=if(g.archive(folder,false)) "ZIP ✓" else "ZIP failed";s.refresh++}){Text("ZIP")}
                 TextButton({s.folder=s.parents.removeAt(s.parents.lastIndex)},enabled=s.parents.isNotEmpty()){Text("↑")}
                 TextButton({adding=true}){Text(tr("+ Folder","+ پوشه"))}
                 TextButton({s.refresh++}){Text("↻")}
@@ -126,7 +133,7 @@ fun EditorDocument.goto(n:Int) {
                             else {s.accept(file);if(compact)s.showFiles=false}
                         }
                     },Modifier.weight(1f)){Text((if(entry.directory)"▸ " else "")+entry.name,Modifier.weight(1f),fontFamily=codeFont.current,maxLines=2)}
-                    if(!entry.directory)TextButton({remove=entry},enabled=s.existing(entry.path)==null){Text("−")}
+                    if(!entry.directory)TextButton({remove=entry;name=entry.name;confirm=false}){Text("⋮")}
                 }
             }
         }
@@ -135,8 +142,28 @@ fun EditorDocument.goto(n:Int) {
         OutlinedTextField(name,{name=it})
         Button({if(folder!=null && g.createFolder(folder,name)){adding=false;name="";s.refresh++}else s.notice="Cannot create folder"}){Text(tr("Create","ساخت"))}
     }
-    remove?.let{entry->Sheet(tr("Delete permanently?","برای همیشه حذف شود؟"),{remove=null}){
-        Text(entry.name)
-        TextButton({if(s.existing(entry.path)==null && g.deleteEntry(entry.path))s.refresh++ else s.notice="Delete failed";remove=null}){Text(tr("Delete","حذف"))}
-    }}
+    remove?.let { entry ->
+        val opened=s.existing(entry.path)!=null
+        val fail=tr("Operation failed. Check name, permissions and destination.","نام، دسترسی و مقصد را بررسی کنید.")
+        fun finish(ok:Boolean) {
+            if(ok)s.refresh++ else s.notice=fail
+            remove=null;name=""
+        }
+        Sheet(entry.name,{remove=null;name=""}) {
+            if(confirm){
+                Text(tr("Permanently delete this file?","فایل برای همیشه حذف شود؟"))
+                Button({finish(!opened && g.deleteEntry(entry.path))}){Text(tr("Confirm deletion","تأیید حذف"))}
+            } else {
+                if(opened)Text(tr("Close the tab before moving, renaming or deleting.","برای جابه‌جایی، تغییر نام یا حذف، ابتدا تب را ببندید."))
+                OutlinedTextField(name,{name=it},singleLine=true)
+                TextButton({finish(g.renameEntry(entry.path,name))},enabled=!opened && validLeaf(name) && name!=entry.name){Text(tr("Rename","تغییر نام"))}
+                if(folder!=null)TextButton({finish(g.transfer(entry.path,folder,name,false))},enabled=validLeaf(name)&&name!=entry.name){Text(tr("Duplicate","ایجاد کپی"))}
+                for(move in listOf(false,true))TextButton({
+                    g.chooseFolder{dest->if(dest!=null)finish(g.transfer(entry.path,dest,name,move))}
+                },enabled=validLeaf(name)&&(!move||!opened)){Text(if(move)tr("Move to…","انتقال به…")else tr("Copy to…","کپی در…"))}
+                if(g.supportsArchive && entry.name.endsWith(".zip",true))TextButton({finish(g.archive(entry.path,true))}){Text(tr("Extract ZIP","استخراج ZIP"))}
+                TextButton({confirm=true},enabled=!opened){Text(tr("Delete","حذف"),color=MaterialTheme.colorScheme.error)}
+            }
+        }
+    }
 }

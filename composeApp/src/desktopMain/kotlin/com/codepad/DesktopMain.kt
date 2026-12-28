@@ -34,6 +34,20 @@ private class DesktopGateway : FileGateway {
         val result = decodeText(file.inputStream().bounded(), getPreference("default_encoding", "UTF-8"))
         OpenedFile(file.name, result.text, file.canonicalPath, result.encoding)
     }.getOrNull()
+    override fun renameEntry(path:String,name:String)=transfer(path,File(path).parent,name,true)
+    override fun transfer(path:String,to:String,name:String,move:Boolean) = runCatching {
+        require(validLeaf(name))
+        val src=File(path).toPath()
+        val dest=File(to,name).toPath()
+        require(!Files.isSymbolicLink(src) && !Files.exists(dest))
+        if(move) Files.move(src,dest) else Files.copy(src,dest)
+        true
+    }.getOrDefault(false)
+    override val supportsArchive=true
+    override fun archive(path:String,extract:Boolean) = runCatching {
+        if(extract)unpack(File(path)) else pack(File(path))
+        true
+    }.getOrDefault(false)
     override fun createFolder(path: String, name: String): Boolean {
         if (name.isBlank() || name == "." || name == ".." || name.any { it == '/' || it == '\\' }) return false
         return runCatching { File(path, name).mkdir() }.getOrDefault(false)
