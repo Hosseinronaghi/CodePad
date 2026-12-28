@@ -41,6 +41,7 @@ kotlin {
             implementation(libs.core.ktx)
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
+        getByName("desktopTest").dependencies { implementation("org.jetbrains.compose.ui:ui-test-junit4-desktop:1.8.2") }
     }
 }
 android {

@@ -2,6 +2,10 @@ package com.codepad
 
 import androidx.compose.runtime.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.BasicTextField
@@ -60,6 +64,8 @@ import kotlinx.coroutines.delay
                     }
                 }) {
                 val wide=maxWidth>=760.dp
+                var panel by remember{mutableFloatStateOf(232f)}
+                val density=LocalDensity.current.density
                 LaunchedEffect(wide) { s.showFiles=wide && gateway.supportsFolders }
                 Column(Modifier.fillMaxSize()){
                     if(!s.focus) {
@@ -81,8 +87,10 @@ import kotlinx.coroutines.delay
                     }
                     Row(Modifier.weight(1f)) {
                         if(wide && s.showFiles && !s.focus) {
-                            Box(Modifier.width(232.dp).fillMaxHeight().background(scheme.surface)){Explorer(s,false)}
-                            VerticalDivider()
+                            Box(Modifier.width(panel.dp).fillMaxHeight().background(scheme.surface)){Explorer(s,false)}
+                            Box(Modifier.width(7.dp).fillMaxHeight().pointerInput(density,p.fa){
+                                detectHorizontalDragGestures { _,dx->panel=(panel+(if(p.fa)-dx else dx)/density).coerceIn(176f,330f) }
+                            }){VerticalDivider()}
                         }
                         Column(Modifier.weight(1f)) {
                             if(!s.focus) Tabs(s)
@@ -140,7 +148,10 @@ import kotlinx.coroutines.delay
         LazyRow(Modifier.fillMaxWidth().height(43.dp).background(scheme.surface),state=list) {
             items(s.docs,key={it.id}) { d ->
                 val selected=s.id==d.id
-                Column(Modifier.background(if(selected) scheme.background else scheme.surface)) {
+                Column(Modifier.pointerInput(d.id){
+                    var dy=0f
+                    detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(dy < -28.dp.toPx())s.requestClose(d)}){_,delta->dy+=delta}
+                }.background(if(selected) scheme.background else scheme.surface)) {
                     Box(Modifier.height(2.dp).width(40.dp).background(if(selected)scheme.primary else Color.Transparent))
                     Row(Modifier.clickable{s.id=d.id}.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
                         if(d.isDirty) Text("● ",color=scheme.primary,fontSize=10.sp)

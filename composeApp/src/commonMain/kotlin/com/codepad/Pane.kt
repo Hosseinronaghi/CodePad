@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.ui.*
@@ -49,16 +51,17 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
     val x=rememberScrollState(d.horizontal)
     val row=lines.binarySearch(d.field.selection.start).let {if(it<0) -it-2 else it}
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val custom=p.takeIf{it.get("theme","system")=="custom"}
     val style=TextStyle(fontFamily=codeFont.current,fontSize=p.size.sp,lineHeight=(p.size+7).sp,
-        color=scheme.onSurface,textDirection=androidx.compose.ui.text.style.TextDirection.Ltr)
+        color=custom?.color("ink",scheme.onSurface) ?: scheme.onSurface,textDirection=androidx.compose.ui.text.style.TextDirection.Ltr)
     val scope=rememberCoroutineScope()
     val light=scheme.background.luminance()>.5f
     val at=d.field.selection.start
     val pairs=remember(txt,d.extension){if(txt.length<=80000)analyse(txt,d.extension).pairs else emptyMap()}
     val match=if(at in pairs) at else if(at-1 in pairs) at-1 else -1
-    val transform=remember(d.extension,light,match,pairs){
+    val transform=remember(d.extension,light,match,pairs,custom,custom?.get("keyword",""),custom?.get("numberColor","")){
         VisualTransformation { value ->
-            val shaded=if(value.length>180000)value else highlighted(value.text,d.extension,light)
+            val shaded=if(value.length>180000)value else highlighted(value.text,d.extension,light,custom)
             TransformedText(if(match<0)shaded else buildAnnotatedString {
                 append(shaded)
                 for(i in listOfNotNull(match,pairs[match]))if(i in value.indices)addStyle(SpanStyle(background=scheme.primary.copy(alpha=.28f)),i,i+1)
@@ -73,7 +76,18 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
         else if(rect.bottom>scroll.value+scroll.viewportSize-20)scroll.scrollTo(rect.bottom.toInt()-scroll.viewportSize+30)
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(modifier.fillMaxHeight()) {
+        Column(modifier.fillMaxHeight().pointerInput(p) {
+            awaitEachGesture {
+                var scale=1f
+                do {
+                    val event=awaitPointerEvent()
+                    if(event.changes.count{it.pressed}>=2) {
+                        scale*=event.calculateZoom()
+                        if(scale>1.08f || scale<.92f) {p.size+=if(scale>1)1 else -1;scale=1f}
+                    }
+                }while(event.changes.any{it.pressed})
+            }
+        }) {
             Row(Modifier.weight(1f).fillMaxWidth()){
                 if(p.flag("line_numbers")){
                     val measure=rememberTextMeasurer()
@@ -108,7 +122,7 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
                         },modifier=Modifier.defaultMinSize(minWidth,minHeight).then(if(wrap)Modifier.fillMaxWidth() else Modifier)
                             .padding(12.dp).onPreviewKeyEvent {
                                 if(it.type==KeyEventType.KeyDown && it.key==Key.Tab && !it.isShiftPressed){d.insert(" ".repeat(p.get("indent","4").toInt()));true}else false
-                            },textStyle=style,visualTransformation=transform,cursorBrush=SolidColor(scheme.primary),
+                            },textStyle=style,visualTransformation=transform,cursorBrush=SolidColor(custom?.color("cursor",scheme.primary) ?: scheme.primary),
                             onTextLayout={layout=it},decorationBox={inner->
                                 Box { if(txt.isEmpty())Text(tr("Start typing…","شروع به نوشتن…"),style=style,color=scheme.onSurfaceVariant);inner() }
                             })

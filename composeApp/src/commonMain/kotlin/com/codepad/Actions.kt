@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.*
             TextButton({s.closing=null}){Text(tr("Cancel","لغو"))}
             TextButton({s.close(closing);s.closing=null}){Text(tr("Discard","دور انداختن"),color=MaterialTheme.colorScheme.error)}
         }})
+    PortableDialog(s,p,close)
     ServiceDialog(s,close)
     ProjectDialog(s,close)
     LanguageDialogs(s,p,close)
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.*
             cmd("New from template","جدید از الگو"){s.modal="templates"}
             if(g.supportsFolders)cmd("Recents and favorites","اخیر و برگزیده"){s.modal="recent"}
             if(s.folder!=null)cmd("Find in project","جست‌وجو در پروژه"){s.modal="projectSearch"}
+            cmd("Backup and restore","پشتیبان‌گیری و بازیابی"){s.modal="backup"}
             cmd("Save As","ذخیره با نام دیگر"){s.save(copy=true)}
             cmd("Undo","واگرد"){d.undo()}
             cmd("Redo","بازانجام"){d.redo()}

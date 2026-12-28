@@ -15,6 +15,10 @@ val rtl = compositionLocalOf { false }
 class Prefs(val g: FileGateway) {
     private val values = mutableStateMapOf<String,String>()
     fun get(k:String,initial:String) = values[k] ?: g.getPreference(k,initial)
+    fun color(k:String,base:Color):Color {
+        val hex=get(k,"")
+        return if(hex.matches(Regex("[a-fA-F0-9]{6}"))) Color(0xff000000L+hex.toLong(16)) else base
+    }
     fun set(k:String,v:String) { values[k]=v; g.setPreference(k,v) }
     fun flag(k:String,on:Boolean=true) = get(k,on.toString())=="true"
     var size: Int
@@ -67,6 +71,12 @@ fun palette(p:Prefs,system:Boolean): ColorScheme {
         if(p.get("theme","system")=="custom"){
             var hex by remember { mutableStateOf(p.get("custom","182436")) }
             OutlinedTextField(hex,{ v->hex=v.take(6); if(hex.matches(Regex("[0-9a-fA-F]{6}")))p.set("custom",hex)},label={Text(tr("Dark canvas RGB","رنگ زمینهٔ تیره RGB"))})
+        }
+        if(p.get("theme","system")=="custom"){
+            for((k,label) in listOf("ink" to tr("Text","متن"),"cursor" to tr("Caret","نشانگر"),"keyword" to tr("Keywords","واژه‌های کلیدی"),"numberColor" to tr("Numbers","اعداد"))){
+                var value by remember(k){mutableStateOf(p.get(k,""))}
+                OutlinedTextField(value,{v->value=v.take(6);if(value.isEmpty()||value.matches(Regex("[a-fA-F0-9]{6}")))p.set(k,value)},label={Text(label+" RGB")},singleLine=true)
+            }
         }
         Text(tr("Code size","اندازهٔ کد")+"  "+p.size)
         Slider(p.size.toFloat(),{p.size=it.toInt()},valueRange=10f..30f,steps=19)
