@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, feature/codepad-1.0]
+    paths-ignore: ['.github/workflows/test-msi.yml', '.github/workflows/legacy.yml', 'scripts/legacy.sh', 'iosApp/**', '*.md']
 
 permissions:
   contents: read
