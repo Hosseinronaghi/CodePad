@@ -1,0 +1,56 @@
+name: Android legacy upgrade and Save
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/codepad-1.0]
+    paths: ['.github/workflows/legacy.yml', 'scripts/legacy.sh']
+permissions:
+  contents: read
+concurrency:
+  group: legacy-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 408b3292adb277ca346e07f5cc21608d73b1d0e0
+          path: earlier
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build with a single test signer
+        run: |
+          sudo chmod 666 /dev/kvm
+          gradle -p earlier :composeApp:assembleDebug
+          gradle :composeApp:assembleRelease
+          export PATH="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"):$PATH"
+          # The only key used here is the ephemeral emulator debug key created above.
+          printf 'android\nandroid\n' | python scripts/sign_update.py --unsigned composeApp/build/outputs/apk/release/*unsigned.apk --previous earlier/composeApp/build/outputs/apk/debug/*.apk --keystore "$HOME/.android/debug.keystore" --alias androiddebugkey --out emulator-only.apk
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader -feature -Vulkan
+          emulator-boot-timeout: 300
+          script: bash scripts/legacy.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Legacy-UI
+          path: |
+            *.png
+            *.xml
+            crash.log
