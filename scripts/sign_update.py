@@ -13,7 +13,7 @@ def signer(tool, apk):
     # Only use a signer's certificate, never a key digest or source stamp.
     pins = set()
     for line in data.splitlines():
-        if not re.match(r"^\s*Signer\b",line,re.I):
+        if not re.match(r"^\s*(?:V[1-9](?:\.\d+)?\s+)?Signer\b",line,re.I):
             continue
         match = re.search(r"\bcertificate\s+SHA-?256\s+digest:\s*([0-9a-f: ]+)\s*$",line,re.I)
         if match:
