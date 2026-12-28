@@ -1,388 +1,190 @@
 package com.codepad
 
+import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.*
+import com.codepad.assets.*
+import org.jetbrains.compose.resources.Font
 import kotlinx.coroutines.delay
 
-private val background = Color(0xFF0D1117)
-private val panel = Color(0xFF161B22)
-private val accent = Color(0xFF58D6A2)
-private val foreground = Color(0xFFE6EDF3)
-private val muted = Color(0xFF92A1B2)
-private val stroke = Color(0xFF303A46)
-
-@Composable
-fun CodePadApp(gateway: FileGateway) {
-    val session = remember(gateway) { Session(gateway) }
-    val docs = session.docs
-    var activeId by remember { mutableLongStateOf(session.id) }
-    var nextId by remember { mutableLongStateOf(docs.maxOf { it.id } + 1) }
-    ObserveSession(session,850)
-    var query by remember { mutableStateOf("") }
-    var replacement by remember { mutableStateOf("") }
-    var regex by remember { mutableStateOf(false) }
-    var ignoreCase by remember { mutableStateOf(false) }
-    var searchOpen by remember { mutableStateOf(false) }
-    var folderPath by remember { mutableStateOf<String?>(null) }
-    var folderRefresh by remember { mutableIntStateOf(0) }
-    var folderOpen by remember { mutableStateOf(false) }
-    var newFolderOpen by remember { mutableStateOf(false) }
-    var newFolderName by remember { mutableStateOf("") }
-    var pendingDelete by remember { mutableStateOf<FolderEntry?>(null) }
-    var foldedView by remember { mutableStateOf(false) }
-    var runConfirm by remember { mutableStateOf(false) }
-    var runOutput by remember { mutableStateOf<String?>(null) }
-    var replaceOpen by remember { mutableStateOf(false) }
-    var closeId by remember { mutableStateOf<Long?>(null) }
-    var status by remember { mutableStateOf("Ready") }
-    var fontSize by remember { mutableFloatStateOf(gateway.getPreference("font_size", "14").toFloatOrNull()?.coerceIn(10f, 28f) ?: 14f) }
-    var restored by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
-    var wordWrap by remember { mutableStateOf(gateway.getPreference("word_wrap", "true") == "true") }
-    var showNumbers by remember { mutableStateOf(gateway.getPreference("line_numbers", "true") == "true") }
-    var autoBrackets by remember { mutableStateOf(gateway.getPreference("auto_brackets", "true") == "true") }
-    var goToOpen by remember { mutableStateOf(false) }
-    var goToValue by remember { mutableStateOf("") }
-    var defaultEncoding by remember { mutableStateOf(gateway.getPreference("default_encoding", "UTF-8")) }
-    var themeMode by remember { mutableStateOf(gateway.getPreference("theme", "system")) }
-    val darkMode = when(themeMode) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
-    val bg = if(darkMode) background else Color(0xFFF7F9FC)
-    val bar = if(darkMode) panel else Color.White
-    val ink = if(darkMode) foreground else Color(0xFF17212E)
-    val secondary = if(darkMode) muted else Color(0xFF64748B)
-    val primaryAccent = if(darkMode) accent else Color(0xFF008967)
-    val border = if(darkMode) stroke else Color(0xFFE0E6EF)
-
-    LaunchedEffect(session.notice) { if(session.notice.isNotEmpty()) status = session.notice }
-    LaunchedEffect(activeId) { session.id = activeId }
-    val active = docs.firstOrNull { it.id == activeId } ?: docs.first()
-    val scheme = if (darkMode) darkColorScheme(primary = primaryAccent, onPrimary = bg, background = bg, onBackground = ink, surface = bar, onSurface = ink) else lightColorScheme(primary = primaryAccent, onPrimary = Color.White, background = bg, onBackground = ink, surface = bar, onSurface = ink)
-    MaterialTheme(colorScheme = scheme) {
-        Column(Modifier.fillMaxSize().background(bg).statusBarsPadding().navigationBarsPadding()) {
-            // Compact app bar that stays below the Android system status bar.
-            Row(
-                Modifier.fillMaxWidth().height(58.dp).background(bar).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("CodePad", color = ink, fontSize = 20.sp, style = MaterialTheme.typography.titleLarge)
-                    Text("CODE EDITOR", color = primaryAccent, fontSize = 9.sp, letterSpacing = 1.4.sp)
-                }
-                TextButton(onClick = {
-                    val id = nextId++
-                    docs.add(EditorDocument(id, "untitled.txt", initialEncoding = defaultEncoding))
-                    activeId = id
-                }) { Text("+ New", color = primaryAccent) }
-                TextButton(onClick = {
-                    gateway.open { file ->
-                        if (file != null) {
-                            val doc = EditorDocument(nextId++, file.name, file.text, file.token, file.encoding)
-                            docs.add(doc); activeId = doc.id
-                            status = "Opened " + file.name
-                        } else status = "Open cancelled or failed"
+@Composable fun Tool(image:ImageVector, name:String, action:()->Unit) {
+    IconButton(onClick=action) { Icon(image,name,modifier=Modifier.size(21.dp)) }
+}
+@Composable fun CodePadApp(gateway:FileGateway) {
+    val s=remember(gateway){Session(gateway)}
+    val p=remember(gateway){Prefs(gateway)}
+    ObserveSession(s,(p.get("interval","1").toLongOrNull() ?: 1)*1000)
+    val d=s.active
+    val family=FontFamily(Font(Res.font.vazirmatn))
+    val font=FontFamily(Font(Res.font.jetbrainsmono))
+    val scheme=palette(p,isSystemInDarkTheme())
+    MaterialTheme(colorScheme=scheme,typography=Typography(bodyLarge=TextStyle(fontFamily=family,fontSize=15.sp),
+        bodyMedium=TextStyle(fontFamily=family,fontSize=14.sp),labelLarge=TextStyle(fontFamily=family,fontSize=14.sp),
+        titleLarge=TextStyle(fontFamily=family,fontSize=20.sp))) {
+        CompositionLocalProvider(rtl provides p.fa, codeFont provides font,
+            LocalLayoutDirection provides if(p.fa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(scheme.background).safeDrawingPadding().imePadding()
+                .onPreviewKeyEvent { ev->
+                    if(ev.type!=KeyEventType.KeyDown) false
+                    else if(ev.key==Key.Escape){s.focus=false;s.search=false;s.showFiles=false;true}
+                    else if(!ev.isCtrlPressed && !ev.isMetaPressed) false else {
+                        when(ev.key) {
+                            Key.S -> s.save(copy=ev.isShiftPressed)
+                            Key.O -> if(gateway.supportsOpen) gateway.open(s::accept)
+                            Key.N -> s.create()
+                            Key.W -> s.requestClose(d)
+                            Key.B -> s.showFiles=!s.showFiles
+                            Key.F -> { s.search=true; s.replace=false }
+                            Key.H -> { s.search=true; s.replace=true }
+                            Key.P -> s.modal="commands"
+                            Key.G -> s.modal="go"
+                            Key.Z -> if(ev.isShiftPressed) d.redo() else d.undo()
+                            Key.Y -> d.redo()
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        true
                     }
-                }, enabled = gateway.supportsOpen) { Text("Open", color = if (gateway.supportsOpen) foreground else muted) }
-                TextButton(onClick = {
-                    session.save(active, false)
-                }) { Text("Save", color = primaryAccent) }
-            }
-            HorizontalDivider(color = border, thickness = 1.dp)
-            LazyRow(
-                Modifier.fillMaxWidth().height(48.dp).background(bar),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                items(docs, key = { it.id }) { doc ->
-                    val selected = doc.id == activeId
-                    Row(
-                        Modifier.padding(end = 6.dp)
-                            .background(if (selected) bg else if (darkMode) Color(0xFF222A34) else Color(0xFFECF2F7), RoundedCornerShape(8.dp))
-                            .clickable { activeId = doc.id }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("▣", color = primaryAccent, fontSize = 13.sp)
-                        Spacer(Modifier.width(7.dp))
-                        Text((if (doc.isDirty) "● " else "") + doc.name,
-                            color = if (selected) foreground else muted,
-                            maxLines = 1, fontSize = 12.sp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("×", Modifier.clickable { closeId = doc.id }, color = secondary, fontSize = 18.sp)
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().height(48.dp).background(bg)
-                    .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { active.undo() }, enabled = active.canUndo) { Text("↶ Undo", fontSize = 12.sp) }
-                TextButton(onClick = { active.redo() }, enabled = active.canRedo) { Text("↷ Redo", fontSize = 12.sp) }
-                TextButton(onClick = { searchOpen = !searchOpen }) { Text("⌕ Find", fontSize = 12.sp) }
-                TextButton(onClick = { searchOpen = true; replaceOpen = !replaceOpen }) { Text("Replace", fontSize = 12.sp) }
-                TextButton(onClick = { runConfirm = true }, enabled = gateway.supportsExecution) { Text("▶ Run", fontSize = 12.sp) }
-                TextButton(onClick = { foldedView = !foldedView }) { Text(if (foldedView) "Edit" else "Fold", fontSize = 12.sp) }
-                TextButton(onClick = { goToOpen = true }) { Text("Go to", fontSize = 12.sp) }
-                TextButton(onClick = {
-                    session.save(active, true)
-                }) { Text("Save As", fontSize = 12.sp) }
-                TextButton(onClick = { gateway.chooseFolder { path -> if (path != null) { folderPath = path; folderOpen = true; folderRefresh++ } } }) { Text("Folder", fontSize = 12.sp) }
-                TextButton(onClick = { settingsOpen = true }) { Text("Settings", fontSize = 12.sp) }
-                TextButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(10f); gateway.setPreference("font_size", fontSize.toInt().toString()) }) { Text("A−", fontSize = 12.sp) }
-                TextButton(onClick = { fontSize = (fontSize + 1).coerceAtMost(28f); gateway.setPreference("font_size", fontSize.toInt().toString()) }) { Text("A+", fontSize = 12.sp) }
-            }
-            HorizontalDivider(color = border, thickness = 1.dp)
-            if (folderOpen && folderPath != null) {
-                val path = folderPath!!
-                val entries = remember(path, folderRefresh) { gateway.listFolder(path) }
-                Column(Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()).background(bar).padding(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Folder: " + path.substringAfterLast('/').substringAfterLast('\\'), color = ink, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        TextButton(onClick = { newFolderOpen = true }) { Text("+ Folder") }
-                        TextButton(onClick = { folderRefresh++ }) { Text("Refresh") }
-                        TextButton(onClick = { folderOpen = false }) { Text("Close") }
-                    }
-                    entries.forEach { entry ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
-                            if (entry.directory) { folderPath = entry.path; folderRefresh++ }
-                            else {
-                                val file = gateway.readEntry(entry.path)
-                                if (file != null) {
-                                    val doc = EditorDocument(nextId++, file.name, file.text, file.token, file.encoding)
-                                    docs.add(doc); activeId = doc.id
-                                } else status = "Unable to open file"
+                }) {
+                val wide=maxWidth>=760.dp
+                LaunchedEffect(wide) { s.showFiles=wide && gateway.supportsFolders }
+                Column(Modifier.fillMaxSize()){
+                    if(!s.focus) {
+                        Row(Modifier.fillMaxWidth().background(scheme.surface).height(50.dp),verticalAlignment=Alignment.CenterVertically) {
+                            if(gateway.supportsFolders) Tool(Icons.Default.Menu,tr("Project","پروژه")){s.showFiles=!s.showFiles}
+                            Text("CodePad",color=scheme.primary,fontSize=18.sp,maxLines=1,modifier=Modifier.weight(1f).padding(horizontal=4.dp))
+                            if(wide) {
+                                TextButton({s.create()}){Text(tr("New","جدید"))}
+                                if(gateway.supportsOpen) TextButton({gateway.open(s::accept)}){Text(tr("Open","باز کردن"))}
+                                TextButton({d.undo()},enabled=d.canUndo){Text(tr("Undo","واگرد"))}
+                                TextButton({d.redo()},enabled=d.canRedo){Text(tr("Redo","بازانجام"))}
+                                Tool(Icons.Default.Settings,tr("Settings","تنظیمات")){s.modal="settings"}
                             }
-                        }, modifier = Modifier.weight(1f)) {
-                            Text((if (entry.directory) "📁 " else "▣ ") + entry.name, modifier = Modifier.fillMaxWidth(), fontSize = 12.sp)
+                            Tool(Icons.Default.Search,tr("Find","جست‌وجو")){s.search=!s.search}
+                            TextButton({s.save()},enabled=!s.busy){Text(tr("Save","ذخیره"))}
+                            Tool(Icons.Default.MoreVert,tr("Commands","فرمان‌ها")){s.modal="commands"}
                         }
-                        if (!entry.directory) TextButton(onClick = { pendingDelete = entry }) { Text("Delete", fontSize = 11.sp) }
+                        HorizontalDivider()
+                    }
+                    Row(Modifier.weight(1f)) {
+                        if(wide && s.showFiles && !s.focus) {
+                            Box(Modifier.width(232.dp).fillMaxHeight().background(scheme.surface)){Explorer(s,false)}
+                            VerticalDivider()
                         }
-                    }
-                }
-            }
-            if (searchOpen) {
-                Column(Modifier.padding(8.dp)) {
-                    OutlinedTextField(query, { query = it }, label = { Text("Find") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(regex, { regex = it })
-                        Text("Regex")
-                        Checkbox(ignoreCase, { ignoreCase = it })
-                        Text("Ignore case")
-                    }
-                    val hits = remember(active.field.text, query, regex, ignoreCase) {
-                        findMatches(active.field.text, query, regex, ignoreCase)
-                    }
-                    if (replaceOpen) {
-                        OutlinedTextField(replacement, { replacement = it }, label = { Text("Replace with") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        TextButton(onClick = {
-                            val result = replaceMatches(active.field.text, query, replacement, regex, ignoreCase)
-                            if (result.error == null) {
-                                if (result.text != active.field.text) active.edit(TextFieldValue(result.text))
-                                status = "Replaced " + result.count
-                            } else status = result.error
-                        }) { Text("Replace all") }
-                    }
-                    TextButton(onClick = {
-                        val hit = nextHit(hits.hits, active.field.selection.end)
-                        if (hit != null) active.edit(active.field.copy(selection = TextRange(hit.start, hit.end)))
-                        else status = hits.error ?: "No matches"
-                    }) { Text("Next match") }
-                    Text(hits.error ?: (hits.hits.size.toString() + " matches"))
-                }
-            }
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                val scroll = rememberScrollState()
-                if (showNumbers) Column(Modifier.width(48.dp).fillMaxHeight().background(bar).verticalScroll(scroll, enabled = false).padding(top = 12.dp), horizontalAlignment = Alignment.End) {
-                    repeat((active.field.text.count { it == '\n' } + 1).coerceAtMost(10000)) {
-                        Text((it + 1).toString(), modifier = Modifier.padding(end = 10.dp), fontSize = fontSize.sp, lineHeight = (fontSize + 6).sp, color = secondary, fontFamily = FontFamily.Monospace)
-                    }
-                }
-                Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll).then(if (wordWrap) Modifier else Modifier.horizontalScroll(rememberScrollState())).padding(12.dp)) {
-                    if (active.field.text.isEmpty()) {
-                        Text("Start typing your notes or code…", color = secondary.copy(alpha = 0.65f), fontFamily = FontFamily.Monospace, fontSize = fontSize.sp)
-                    }
-                    if (foldedView) {
-                        val blocks = remember(active.field.text) { detectFoldBlocks(active.field.text) }
-                        var folded by remember(active.id) { mutableStateOf(setOf<Int>()) }
-                        Column {
-                            Text("Code folding · preview only; tap Edit to modify text", color = secondary, fontSize = 11.sp)
-                            blocks.take(30).forEach { block ->
-                                TextButton(onClick = { folded = if (block.startLine in folded) folded - block.startLine else folded + block.startLine }) {
-                                    Text((if (block.startLine in folded) "▸" else "▾") + " Line " + (block.startLine + 1), fontSize = 12.sp)
+                        Column(Modifier.weight(1f)) {
+                            if(!s.focus) Tabs(s)
+                            if(s.search) SearchBar(s,d)
+                            Row(Modifier.weight(1f)) {
+                                key(d.id){EditorPane(d,p,Modifier.weight(1f))}
+                                val other=s.compare
+                                if(wide && other!=null && other!=d){
+                                    VerticalDivider()
+                                    key("second",other.id){EditorPane(other,p,Modifier.weight(1f))}
                                 }
                             }
-                            Text(foldedPreview(active.field.text, folded), color = ink, fontFamily = FontFamily.Monospace, fontSize = fontSize.sp)
+                            if(!wide && p.flag("symbols") && !s.focus) ExtraKeys(d,p)
                         }
-                    } else BasicTextField(
-                        value = active.field,
-                        onValueChange = { active.edit(completeBracket(active.field, it, autoBrackets)) },
-                        modifier = if (wordWrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().defaultMinSize(minWidth = 280.dp),
-                        textStyle = TextStyle(color = ink, fontSize = fontSize.sp, lineHeight = (fontSize + 6).sp, fontFamily = FontFamily.Monospace),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(primaryAccent),
-                        visualTransformation = VisualTransformation { value ->
-                            TransformedText(highlighted(value.text, active.extension), OffsetMapping.Identity)
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        val pos=remember(d.field.text,d.field.selection){cursorLocation(d.field.text,d.field.selection.start)}
+                        Row(Modifier.fillMaxWidth().background(scheme.surface).height(34.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text("Ln ${pos.first}  Col ${pos.second}",Modifier.clickable{s.modal="go"},fontFamily=font,fontSize=11.sp,color=scheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if(s.focus) tr("Exit focus","خروج از تمرکز") else if(d.isDirty) tr("Edited","ویرایش‌شده") else d.extension.uppercase(),
+                                Modifier.weight(1f).clickable{s.focus=!s.focus},maxLines=1,color=scheme.onSurfaceVariant,fontSize=12.sp)
+                            Text(d.encoding+" · "+if("\r\n" in d.field.text)"CRLF" else "LF",Modifier.clickable{s.modal="encoding"},color=scheme.primary,fontSize=11.sp)
                         }
-                    )
+                    }
                 }
-            }
-            val position = cursorLocation(active.field.text, active.field.selection.start)
-            Row(Modifier.fillMaxWidth().height(32.dp).background(bar).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(status, color = secondary, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                Text("Ln " + position.first + " : " + position.second + "   ·   " + active.encoding, color = primaryAccent, fontSize = 11.sp)
+                if(!wide && s.showFiles && !s.focus) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(.5f)).clickable{s.showFiles=false})
+                    Surface(Modifier.fillMaxHeight().fillMaxWidth(.88f)){Explorer(s,true)}
+                }
+                if(s.notice.isNotEmpty()){
+                    LaunchedEffect(s.notice){delay(4200);s.notice=""}
+                    Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp).clickable{s.notice=""},shape=MaterialTheme.shapes.medium,color=scheme.inverseSurface){
+                        Text(when(s.notice){
+                            "Saved"->tr("Saved","ذخیره شد")
+                            "Changed externally"->tr("File changed. Use Save As.","فایل تغییر کرده است. با نام دیگر ذخیره کنید.")
+                            "Save cancelled or failed"->tr("Not saved","ذخیره نشد")
+                            "Recovery failed"->tr("Recovery write failed","ثبت پیش‌نویس ناموفق بود")
+                            else->s.notice
+                        },Modifier.padding(12.dp),color=scheme.inverseOnSurface)
+                    }
+                }
+                Dialogs(s,p,wide)
             }
         }
-        if (newFolderOpen) AlertDialog(
-            onDismissRequest = { newFolderOpen = false },
-            title = { Text("Create folder") },
-            text = { OutlinedTextField(newFolderName, { newFolderName = it }, label = { Text("Folder name") }) },
-            confirmButton = { TextButton(onClick = {
-                val path = folderPath
-                if (path != null && gateway.createFolder(path, newFolderName)) {
-                    folderRefresh++
-                    status = "Folder created"
-                } else status = "Unable to create folder"
-                newFolderName = ""
-                newFolderOpen = false
-            }) { Text("Create") } },
-            dismissButton = { TextButton(onClick = { newFolderOpen = false }) { Text("Cancel") } }
-        )
-        val deleting = pendingDelete
-        if (deleting != null) AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete file?") },
-            text = { Text("Delete " + deleting.name + "? This cannot be undone.") },
-            confirmButton = { TextButton(onClick = {
-                status = if (gateway.deleteEntry(deleting.path)) "File deleted" else "Delete failed"
-                folderRefresh++
-                pendingDelete = null
-            }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
-        )
-        if (runConfirm) AlertDialog(
-            onDismissRequest = { runConfirm = false },
-            title = { Text("Run PHP / Java") },
-            text = { Text("Only execute code you trust. This runs locally with your user permissions and is NOT sandboxed. Requires installed PHP or Java JDK.") },
-            confirmButton = { TextButton(onClick = {
-                runConfirm = false
-                gateway.execute(active) { output -> runOutput = output }
-            }) { Text("Execute") } },
-            dismissButton = { TextButton(onClick = { runConfirm = false }) { Text("Cancel") } }
-        )
-        if (runOutput != null) AlertDialog(
-            onDismissRequest = { runOutput = null },
-            title = { Text("Program output") },
-            text = { Text(runOutput ?: "", fontFamily = FontFamily.Monospace) },
-            confirmButton = { TextButton(onClick = { runOutput = null }) { Text("Close") } }
-        )
-        if (goToOpen) AlertDialog(
-            onDismissRequest = { goToOpen = false },
-            title = { Text("Go to line") },
-            text = { OutlinedTextField(value = goToValue, onValueChange = { goToValue = it.filter(Char::isDigit) },
-                label = { Text("Line number") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = {
-                val number = goToValue.toIntOrNull()
-                if (number != null && number > 0) {
-                    val text = active.field.text
-                    var offset = 0
-                    repeat((number - 1).coerceAtMost(text.count { it == '\n' })) {
-                        val next = text.indexOf('\n', offset)
-                        if (next >= 0) offset = next + 1
+    }
+}
+
+@Composable fun Tabs(s:Session) {
+    val list=rememberLazyListState()
+    val scheme=MaterialTheme.colorScheme
+    LaunchedEffect(s.id){list.scrollToItem(s.docs.indexOf(s.active).coerceAtLeast(0))}
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        LazyRow(Modifier.fillMaxWidth().height(43.dp).background(scheme.surface),state=list) {
+            items(s.docs,key={it.id}) { d ->
+                val selected=s.id==d.id
+                Column(Modifier.background(if(selected) scheme.background else scheme.surface)) {
+                    Box(Modifier.height(2.dp).width(40.dp).background(if(selected)scheme.primary else Color.Transparent))
+                    Row(Modifier.clickable{s.id=d.id}.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
+                        if(d.isDirty) Text("● ",color=scheme.primary,fontSize=10.sp)
+                        Text(d.name,Modifier.widthIn(max=190.dp),color=if(selected)scheme.onSurface else scheme.onSurfaceVariant,
+                            maxLines=1,fontFamily=codeFont.current,fontSize=12.sp,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Tool(Icons.Default.Close,tr("Close","بستن")+" "+d.name){s.requestClose(d)}
                     }
-                    active.edit(active.field.copy(selection = TextRange(offset)))
-                    status = "Line " + number
                 }
-                goToOpen = false
-            }) { Text("Go") } },
-            dismissButton = { TextButton(onClick = { goToOpen = false }) { Text("Cancel") } }
-        )
-        if (settingsOpen) AlertDialog(
-            onDismissRequest = { settingsOpen = false },
-            title = { Text("Editor settings") },
-            text = {
-                Column {
-                    Text("Appearance")
-                    listOf("system" to "Follow system", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            RadioButton(selected = themeMode == value, onClick = {
-                                themeMode = value
-                                gateway.setPreference("theme", value)
-                            })
-                            Text(label)
-                        }
-                    }
-                    Text("Default file encoding")
-                    listOf("UTF-8", "Windows-1252", "ISO-8859-1", "UTF-16LE", "UTF-16BE").forEach { choice ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = defaultEncoding == choice, onClick = {
-                                defaultEncoding = choice
-                                gateway.setPreference("default_encoding", choice)
-                            })
-                            Text(choice)
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = wordWrap, onCheckedChange = {
-                            wordWrap = it; gateway.setPreference("word_wrap", it.toString())
-                        })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Word wrap")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = showNumbers, onCheckedChange = {
-                            showNumbers = it; gateway.setPreference("line_numbers", it.toString())
-                        })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Line numbers")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = autoBrackets, onCheckedChange = {
-                            autoBrackets = it; gateway.setPreference("auto_brackets", it.toString())
-                        })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Auto-close brackets")
-                    }
-                    Text("Font size: " + fontSize.toInt())
-                    Slider(value = fontSize, onValueChange = {
-                        fontSize = it
-                        gateway.setPreference("font_size", it.toInt().toString())
-                    }, valueRange = 10f..28f, steps = 17)
-                }
-            },
-            confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("Done") } }
-        )
-        val closing = docs.firstOrNull { it.id == closeId }
-        if (closing != null) AlertDialog(
-            onDismissRequest = { closeId = null },
-            title = { Text("Close document?") },
-            text = { Text(if (closing.isDirty) "Changes are not saved." else "Close this tab?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    gateway.deleteDraft(closing.id)
-                    docs.remove(closing)
-                    if (docs.isEmpty()) docs.add(EditorDocument(nextId++, "untitled.txt", initialEncoding = defaultEncoding))
-                    activeId = docs.first().id
-                    closeId = null
-                }) { Text("Close") }
-            },
-            dismissButton = { TextButton(onClick = { closeId = null }) { Text("Cancel") } }
-        )
+            }
+        }
+    }
+}
+
+@Composable fun SearchBar(s:Session,d:EditorDocument) {
+    var q by remember { mutableStateOf("") }
+    var replacement by remember { mutableStateOf("") }
+    var regex by remember { mutableStateOf(false) }
+    var ignore by remember { mutableStateOf(true) }
+    val result=remember(q,regex,ignore,d.field.text){findMatches(d.field.text,q,regex,ignore)}
+    fun step(reverse:Boolean){
+        val selection=d.field.selection
+        val h=if(reverse) result.hits.lastOrNull{ it.start<selection.min } ?: result.hits.lastOrNull()
+            else nextHit(result.hits,selection.max)
+        if(h!=null)d.edit(d.field.copy(selection=TextRange(h.start,h.end)))
+    }
+    Column(Modifier.background(MaterialTheme.colorScheme.surface).heightIn(max=226.dp).verticalScroll(rememberScrollState())){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            OutlinedTextField(q,{q=it},Modifier.weight(1f),placeholder={Text(tr("Find","یافتن"))},singleLine=true,isError=result.error!=null)
+            Text(result.hits.size.toString())
+            Tool(Icons.Default.KeyboardArrowUp,tr("Previous","قبلی")){step(true)}
+            Tool(Icons.Default.KeyboardArrowDown,tr("Next","بعدی")){step(false)}
+            Tool(Icons.Default.Close,tr("Close","بستن")){s.search=false}
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())){
+            FilterChip(regex,{regex=!regex},{Text(".* Regex")})
+            FilterChip(!ignore,{ignore=!ignore},{Text("Aa")})
+            TextButton({s.replace=!s.replace}){Text(tr("Replace","جایگزینی"))}
+        }
+        if(s.replace) Row {
+            OutlinedTextField(replacement,{replacement=it},Modifier.weight(1f),singleLine=true)
+            TextButton({
+                val r=replaceMatches(d.field.text,q,replacement,regex,ignore)
+                if(r.error==null) d.edit(TextFieldValue(r.text))
+                s.notice=r.error ?: r.count.toString()
+            }){Text(tr("Replace all","جایگزینی همه"))}
+        }
     }
 }

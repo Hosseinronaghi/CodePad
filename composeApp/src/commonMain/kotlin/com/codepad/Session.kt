@@ -1,12 +1,26 @@
 package com.codepad
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.*
 
 class Session(val gateway: FileGateway) {
     val docs = mutableStateListOf<EditorDocument>()
     var id by mutableLongStateOf(1L)
     private var next = 1L
+    var modal by mutableStateOf("")
+    var folder by mutableStateOf<String?>(null)
+    var showFiles by mutableStateOf(false)
+    var refresh by mutableIntStateOf(0)
+    var output by mutableStateOf("")
+    var compare by mutableStateOf<EditorDocument?>(null)
+    val parents = mutableStateListOf<String>()
+    var focus by mutableStateOf(false)
+    var search by mutableStateOf(false)
+    var replace by mutableStateOf(false)
+    var closing by mutableStateOf<EditorDocument?>(null)
+    fun requestClose(d:EditorDocument) { if(d.isDirty) closing=d else close(d) }
     var notice by mutableStateOf("")
     var busy by mutableStateOf(false)
     val active get() = docs.first { it.id==id }
@@ -39,6 +53,7 @@ class Session(val gateway: FileGateway) {
         if(busy) return
         gateway.deleteDraft(d.id)
         docs.remove(d)
+        if(compare==d) compare=null
         if(docs.isEmpty()) create() else if(id==d.id) id=docs.last().id
     }
     fun flush() {

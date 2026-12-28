@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.TextFieldValue
 
 class EditorDocument(val id: Long, initialName: String, initialText: String = "", initialToken: String? = null, initialEncoding: String = "UTF-8") {
+    val bookmarks = androidx.compose.runtime.mutableStateListOf<Int>()
+    var vertical by mutableStateOf(0)
+    var horizontal by mutableStateOf(0)
     var encoding by mutableStateOf(initialEncoding)
     var savedEncoding by mutableStateOf(initialEncoding)
         private set

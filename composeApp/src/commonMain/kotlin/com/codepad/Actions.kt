@@ -1,0 +1,142 @@
+package com.codepad
+
+import androidx.compose.runtime.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.ui.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.*
+
+@Composable fun Dialogs(s:Session,p:Prefs,wide:Boolean) {
+    val g=s.gateway
+    val d=s.active
+    val close={s.modal=""}
+    var value by remember(s.modal){mutableStateOf("")}
+    val closing=s.closing
+    if(closing!=null) AlertDialog(onDismissRequest={s.closing=null},title={Text(closing.name)},
+        text={Text(tr("Save before closing?","تغییرات قبل از بستن ذخیره شوند؟"))},
+        confirmButton={TextButton({s.closing=null;s.save(closing){s.close(closing)}}){Text(tr("Save","ذخیره"))}},
+        dismissButton={Row {
+            TextButton({s.closing=null}){Text(tr("Cancel","لغو"))}
+            TextButton({s.close(closing);s.closing=null}){Text(tr("Discard","دور انداختن"),color=MaterialTheme.colorScheme.error)}
+        }})
+    when(s.modal){
+        "settings"->Settings(p,close)
+        "commands"->Sheet(tr("Commands","فرمان‌ها"),close){
+            OutlinedTextField(value,{value=it},placeholder={Text(tr("Search commands","جست‌وجوی فرمان"))},singleLine=true)
+            val a=mutableListOf<Pair<String,()->Unit>>()
+            fun cmd(en:String,fa:String,op:()->Unit){if(value.isBlank()||en.contains(value,true)||fa.contains(value))a.add((if(p.fa)fa else en) to op)}
+            cmd("New file","فایل جدید"){s.create()}
+            if(g.supportsOpen)cmd("Open file","باز کردن فایل"){g.open(s::accept)}
+            cmd("Save As","ذخیره با نام دیگر"){s.save(copy=true)}
+            cmd("Undo","واگرد"){d.undo()}
+            cmd("Redo","بازانجام"){d.redo()}
+            cmd("Find and replace","جست‌وجو و جایگزینی"){s.search=true;s.replace=true}
+            cmd("Go to line","رفتن به خط"){s.modal="go"}
+            cmd("Bookmarks","نشانک‌ها"){s.modal="marks"}
+            cmd("Encoding and line endings","کدگذاری و پایان خط"){s.modal="encoding"}
+            cmd("Local history","تاریخچهٔ فایل"){s.modal="history"}
+            cmd("Fold preview","جمع کردن کد"){s.modal="fold"}
+            if(wide && s.docs.size>1) cmd("Split editor","ویرایش دو ستونه"){s.compare=if(s.compare==null)s.docs.firstOrNull{it!=d} else null}
+            cmd("Focus mode","حالت تمرکز"){s.focus=true}
+            if(g.supportsExecution)cmd("Run PHP or Java","اجرای PHP یا Java"){s.modal="run"}
+            cmd("Settings","تنظیمات"){s.modal="settings"}
+            a.forEach{(label,op)-> TextButton({close();op()},Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f))}}
+        }
+        "go"->Sheet(tr("Go to","رفتن به خط"),close){
+            OutlinedTextField(value,{value=it.filter(Char::isDigit)},singleLine=true)
+            Button({val n=value.toIntOrNull();if(n!=null && n>0){d.goto(n-1);close()}}){Text(tr("Go","برو"))}
+        }
+        "marks"->Sheet(tr("Tap line numbers to bookmark","برای نشانک روی شمارهٔ خط بزنید"),close){
+            d.bookmarks.sorted().forEach{n->TextButton({d.goto(n);close()}){Text((n+1).toString()+"  "+d.field.text.lineSequence().elementAtOrNull(n).orEmpty().take(50))}}
+        }
+        "encoding"->Sheet(tr("Save as","ذخیره با کدگذاری"),close){
+            Row{listOf("LF","CRLF").forEach{e->TextButton({
+                d.edit(TextFieldValue(d.field.text.replace("\r\n","\n").replace("\n",if(e=="CRLF")"\r\n" else "\n")));close()
+            }){Text(e)}}}
+            encodings.forEach{e->FilterChip(d.encoding==e,{d.encoding=e;close()},{Text(e)})}
+        }
+        "history"->Sheet(tr("Open a copy","باز کردن نسخهٔ قبلی در تب جدید"),close){
+            val list=remember(d.fileToken){d.fileToken?.let(g::revisions).orEmpty()}
+            if(list.isEmpty())Text(tr("No earlier copies","نسخهٔ قبلی موجود نیست"))
+            list.forEach{v->TextButton({s.create("copy-"+d.name,v.text);close()}){Text(v.date)}}
+        }
+        "fold"->Sheet(tr("Fold preview","پیش‌نمایش کد"),close){
+            var collapsed by remember { mutableStateOf(setOf<Int>()) }
+            Row(Modifier.horizontalScroll(rememberScrollState())){
+                detectFoldBlocks(d.field.text).take(100).forEach{block->val i=block.startLine
+                    FilterChip(i in collapsed,{collapsed=if(i in collapsed)collapsed-i else collapsed+i},{Text((i+1).toString())})
+                }
+            }
+            Text(foldedPreview(d.field.text,collapsed),fontFamily=codeFont.current)
+        }
+        "run"->Sheet(tr("Local execution","اجرای محلی"),close){
+            Text(tr("Run trusted code only. It has your user permissions.","فقط کد مورداعتماد را اجرا کنید. کد به فایل‌های حساب شما دسترسی دارد."))
+            Button({close();g.execute(d){s.output=it;s.modal="output"}}){Text(tr("Run","اجرا"))}
+        }
+        "output"->Sheet(tr("Output","خروجی"),close){Text(s.output,fontFamily=codeFont.current)}
+    }
+}
+
+fun EditorDocument.goto(n:Int) {
+    var offset=0
+    var i=0
+    while(i<n) {
+        val next=field.text.indexOf('\n',offset)
+        if(next<0)break
+        offset=next+1;i++
+    }
+    edit(field.copy(selection=TextRange(offset)))
+}
+
+@Composable fun Explorer(s:Session,compact:Boolean){
+    val g=s.gateway
+    val folder=s.folder
+    val list=remember(folder,s.refresh){folder?.let(g::listFolder).orEmpty()}
+    var query by remember(folder){ mutableStateOf("") }
+    var remove by remember {mutableStateOf<FolderEntry?>(null)}
+    var adding by remember {mutableStateOf(false)}
+    var name by remember {mutableStateOf("")}
+    Column(Modifier.fillMaxSize().padding(8.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            TextButton({g.chooseFolder{if(it!=null){s.parents.clear();s.folder=it;s.refresh++}}},Modifier.weight(1f)){Text(tr("Open folder","انتخاب پوشه"))}
+            TextButton({s.showFiles=false}){Text("×")}
+        }
+        if(folder!=null) {
+            Row(Modifier.horizontalScroll(rememberScrollState())){
+                TextButton({s.folder=s.parents.removeAt(s.parents.lastIndex)},enabled=s.parents.isNotEmpty()){Text("↑")}
+                TextButton({adding=true}){Text(tr("+ Folder","+ پوشه"))}
+                TextButton({s.refresh++}){Text("↻")}
+            }
+            OutlinedTextField(query,{query=it},placeholder={Text(tr("Filter","فیلتر"))},singleLine=true)
+        } else {
+            TextButton({g.open{s.accept(it);if(compact)s.showFiles=false}}){Text(tr("Open file","باز کردن فایل"))}
+        }
+        LazyColumn {
+            items(list.filter { it.name.contains(query,true) }) { entry->
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    TextButton({
+                        if(entry.directory && folder!=null){s.parents.add(folder);s.folder=entry.path}
+                        else {
+                            val file=g.readEntry(entry.path)
+                            if(file==null)s.notice=if(compact)"Open failed" else "Cannot read file"
+                            else {s.accept(file);if(compact)s.showFiles=false}
+                        }
+                    },Modifier.weight(1f)){Text((if(entry.directory)"▸ " else "")+entry.name,Modifier.weight(1f),fontFamily=codeFont.current,maxLines=2)}
+                    if(!entry.directory)TextButton({remove=entry},enabled=s.existing(entry.path)==null){Text("−")}
+                }
+            }
+        }
+    }
+    if(adding)Sheet(tr("New folder","پوشهٔ جدید"),{adding=false}){
+        OutlinedTextField(name,{name=it})
+        Button({if(folder!=null && g.createFolder(folder,name)){adding=false;name="";s.refresh++}else s.notice="Cannot create folder"}){Text(tr("Create","ساخت"))}
+    }
+    remove?.let{entry->Sheet(tr("Delete permanently?","برای همیشه حذف شود؟"),{remove=null}){
+        Text(entry.name)
+        TextButton({if(s.existing(entry.path)==null && g.deleteEntry(entry.path))s.refresh++ else s.notice="Delete failed";remove=null}){Text(tr("Delete","حذف"))}
+    }}
+}

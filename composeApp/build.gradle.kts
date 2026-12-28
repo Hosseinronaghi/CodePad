@@ -78,3 +78,5 @@ compose.desktop {
         }
     }
 }
+
+compose.resources { packageOfResClass = "com.codepad.assets" }
