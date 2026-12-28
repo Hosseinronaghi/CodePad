@@ -8,10 +8,10 @@ permissions:
   contents: read
 concurrency:
   group: preview-upgrade-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -29,41 +29,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Configure emulator and build two preview APKs
+      - name: Build with a single test signer
         run: |
-          set -e
           sudo chmod 666 /dev/kvm
-          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-          sdkmanager 'system-images;android-35;google_apis;x86_64' emulator
-          echo no | avdmanager create avd --name cp35 --package 'system-images;android-35;google_apis;x86_64'
-          emulator -avd cp35 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/avd.log 2>&1 &
           gradle -p earlier :composeApp:assembleDebug
           gradle :composeApp:assembleDebug
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
-          adb shell input keyevent 82
-          pkg=com.codepad.editor.preview
-          start(){
-            adb shell am start -W -n "$pkg/com.codepad.MainActivity"
-            sleep 7
-            adb shell pidof "$pkg"
-            adb exec-out screencap -p > "$1.png"
-            adb shell uiautomator dump /sdcard/screen.xml
-            adb exec-out cat /sdcard/screen.xml > "$1.xml"
-            grep -q 'CodePad' "$1.xml"
-          }
-          adb install earlier/composeApp/build/outputs/apk/debug/*.apk
-          start before
-          adb shell am force-stop "$pkg"
-          adb shell "run-as $pkg mkdir -p files/recovery"
-          echo '{"name":"upgrade.txt","text":"UpgradeCheck","encoding":"UTF-8","base":"","cursor":0}' | adb shell -T "run-as $pkg sh -c 'cat > files/recovery/119.draft'"
-          adb install -r composeApp/build/outputs/apk/debug/*.apk
-          start after
-          grep -q 'upgrade.txt' after.xml
-          grep -q 'UpgradeCheck' after.xml
-          adb shell am force-stop "$pkg"
-          start restart
-          grep -q 'UpgradeCheck' restart.xml
-          adb emu kill
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader -feature -Vulkan
+          emulator-boot-timeout: 300
+          script: bash scripts/upgrade.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -71,3 +50,4 @@ jobs:
           path: |
             *.png
             *.xml
+            crash.log

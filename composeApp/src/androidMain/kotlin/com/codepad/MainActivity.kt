@@ -135,6 +135,13 @@ fun rememberAndroidFileGateway(): FileGateway {
                 val uri=Uri.parse(path)
                 return if(DC.isDocumentUri(context,uri))uri else DC.buildDocumentUriUsingTree(uri,DC.getTreeDocumentId(uri))
             }
+            override val supportsArchive=true
+            override fun archive(path:String,extract:Boolean,folder:String)=runCatching {
+                val root=parentUri(folder)
+                if(extract)unpackEntry(context.contentResolver,root,path)
+                else packTree(this,context.contentResolver,root,context.cacheDir)
+                true
+            }.getOrDefault(false)
             override fun renameEntry(path:String,name:String)=runCatching {
                 validLeaf(name) && DC.renameDocument(context.contentResolver,Uri.parse(path),name)!=null
             }.getOrDefault(false)

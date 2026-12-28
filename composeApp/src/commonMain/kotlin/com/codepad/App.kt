@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 @Composable fun CodePadApp(gateway:FileGateway) {
     val s=remember(gateway){Session(gateway)}
     val p=remember(gateway){Prefs(gateway)}
-    ObserveSession(s,(p.get("interval","1").toLongOrNull() ?: 1)*1000)
+    ObserveSession(s,(p.get("interval","1").toLongOrNull() ?: 1)*1000,p.flag("write_through",false))
     val d=s.editing
     val family=FontFamily(Font(Res.font.vazirmatn))
     val font=FontFamily(Font(Res.font.jetbrainsmono))

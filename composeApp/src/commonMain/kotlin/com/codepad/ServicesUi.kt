@@ -35,7 +35,7 @@ const val releases="https://github.com/Hosseinronaghi/CodePad/releases"
             finally{working=false}
         }
     }
-    Sheet(when(mode){"model"->tr("Coding assistant","دستیار کدنویسی");"dav"->"WebDAV";else->"Git · Terminal"},{if(!working)close()}){
+    Sheet(when(mode){"model"->tr("Coding assistant","دستیار کدنویسی");"dav"->"WebDAV · SFTP · FTP";else->"Git · Terminal"},{if(!working)close()}){
         if(mode=="console"){
             Text(s.folder ?: "~",fontFamily=codeFont.current)
             Text(tr("Local commands have full user permissions. Use trusted projects only. Timeout 10 s.","دستورها با دسترسی حساب شما اجرا می‌شوند. فقط در پروژهٔ مورداعتماد اجرا کنید. مهلت ۱۰ ثانیه."))
@@ -49,9 +49,11 @@ const val releases="https://github.com/Hosseinronaghi/CodePad/releases"
             if(s.folder!=null)TextButton({execute{g.command(s.folder,"commit",value)}},enabled=value.isNotBlank()&&!working){Text(tr("Commit staged files","ثبت فایل‌های مرحله‌بندی‌شده"))}
         }else{
             val ai=mode=="model"
-            OutlinedTextField(endpoint,{endpoint=it},label={Text(if(ai)"Chat completions URL" else "HTTPS file URL")},enabled=!working)
+            val transfer=!ai && (endpoint.startsWith("ftp://") || endpoint.startsWith("sftp://"))
+            if(!ai) Text(tr("HTTPS WebDAV · SFTP using a trusted OpenSSH key · public FTP import only","وب‌دَوو با HTTPS، ورود SFTP با کلید شناخته‌شدهٔ OpenSSH، ورود FTP عمومی بدون رمز"))
+            OutlinedTextField(endpoint,{endpoint=it},label={Text(if(ai)"Chat completions URL" else "File URL")},enabled=!working)
             OutlinedTextField(value,{value=it},label={Text(if(ai)"Model ID" else tr("Username","نام کاربری"))},enabled=!working)
-            OutlinedTextField(pass,{pass=it},label={Text(if(ai)"API key" else tr("Password","رمز عبور"))},visualTransformation=PasswordVisualTransformation(),singleLine=true,enabled=!working)
+            if(!transfer)OutlinedTextField(pass,{pass=it},label={Text(if(ai)"API key" else tr("Password","رمز عبور"))},visualTransformation=PasswordVisualTransformation(),singleLine=true,enabled=!working)
             if(ai){
                 val selected=remember(d.field){d.field.text.substring(d.field.selection.min,d.field.selection.max)}
                 var prompt by remember{mutableStateOf("Explain this code")}
@@ -70,8 +72,8 @@ const val releases="https://github.com/Hosseinronaghi/CodePad/releases"
                     }
                 }
             }else{
-                TextButton({execute(true){g.remote(endpoint,value,pass,null)}},enabled=!working){Text(tr("Read UTF-8 copy","خواندن نسخهٔ UTF-8"))}
-                TextButton({val text=d.field.text;execute{g.remote(endpoint,value,pass,text)}},enabled=!working){Text(tr("Upload whole file as new UTF-8 file","ارسال کل فایل به‌عنوان فایل جدید UTF-8"))}
+                TextButton({execute(true){g.remote(endpoint,if(endpoint.startsWith("ftp://"))"" else value,if(transfer)"" else pass,null)}},enabled=!working){Text(tr("Read UTF-8 copy","خواندن نسخهٔ UTF-8"))}
+                if(!transfer)TextButton({val text=d.field.text;execute{g.remote(endpoint,value,pass,text)}},enabled=!working){Text(tr("Upload whole file as new UTF-8 file","ارسال کل فایل به‌عنوان فایل جدید UTF-8"))}
             }
         }
         if(working)LinearProgressIndicator()

@@ -84,10 +84,10 @@ fun palette(p:Prefs,system:Boolean): ColorScheme {
         Options(p,tr("Recovery interval (seconds)","فاصلهٔ ثبت پیش‌نویس به ثانیه"),"interval","1",listOf("1","3","5","15","30").map { it to it })
         Options(p,tr("Indent","تورفتگی"),"indent","4",listOf("2","4","8").map {it to it})
         for((k,label) in listOf("line_numbers" to tr("Line numbers","شمارهٔ خط"),"word_wrap" to tr("Wrap lines","شکستن خطوط"),
-            "auto_brackets" to tr("Close brackets","بستن خودکار پرانتز"),"auto_indent" to tr("Auto indent","تورفتگی خودکار"),
+            "write_through" to tr("Save changes to original files after idle","ذخیرهٔ خودکار روی فایل اصلی پس از مکث"),"auto_brackets" to tr("Close brackets","بستن خودکار پرانتز"),"auto_indent" to tr("Auto indent","تورفتگی خودکار"),
             "completion" to tr("Suggestions","پیشنهاد واژه"),"symbols" to tr("Extra keys","کلیدهای کدنویسی"),"map" to tr("Minimap","نمای کوچک کد"))){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Text(label,Modifier.weight(1f));Switch(p.flag(k,k!="map"),{p.set(k,it.toString())})
+                Text(label,Modifier.weight(1f));Switch(p.flag(k,k!="map" && k!="write_through"),{p.set(k,it.toString())})
             }
         }
         Options(p,tr("Default encoding","کدگذاری پیش‌فرض"),"default_encoding","UTF-8",encodings.filterNot { it.endsWith("-BOM") }.map {it to it})

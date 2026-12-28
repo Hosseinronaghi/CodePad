@@ -39,6 +39,10 @@ internal fun askService(endpoint:String,model:String,token:String,instruction:St
         .jsonObject.getValue("message").jsonObject.getValue("content").jsonPrimitive.content
 }
 internal fun dav(endpoint:String,user:String,password:String,upload:String?):String {
+    if(endpoint.startsWith("sftp://") || endpoint.startsWith("ftp://")){
+        require(upload==null && password.isEmpty())
+        return downloadRemote(endpoint,user)
+    }
     val req=HttpRequest.newBuilder(address(endpoint))
     if(user.isNotBlank())req.header("Authorization","Basic "+Base64.getEncoder().encodeToString("$user:$password".toByteArray()))
     return if(upload==null)requestText(req.GET()) else {
@@ -62,4 +66,37 @@ internal fun console(dir:String?,tool:String,input:String):String {
     }
     val result=runProgram(args,cwd)
     return "[${result.first}]\n"+result.second
+}
+
+// Import a public FTP file without accepting credentials. SFTP uses an
+// already trusted host and the user's configured agent via OpenSSH.
+internal fun downloadRemote(endpoint:String,user:String):String {
+    val uri=URI(endpoint)
+    require(uri.userInfo==null && uri.fragment==null && uri.query==null && !uri.host.isNullOrBlank())
+    require(uri.path.startsWith("/") && uri.path.length>1 && uri.path.none { it.code<32 })
+    return when(uri.scheme){
+        "ftp" -> {
+            require(user.isEmpty())
+            val connection=uri.toURL().openConnection()
+            connection.connectTimeout=10000
+            connection.readTimeout=15000
+            decodeText(connection.getInputStream().bounded(),"UTF-8").text
+        }
+        "sftp"->{
+            require(user.matches(Regex("[A-Za-z0-9_][A-Za-z0-9_.-]*")))
+            require(uri.path.none{it in "\"\\*?[]{}"})
+            val folder=java.nio.file.Files.createTempDirectory("cp-sftp-").toFile()
+            try {
+                val batch=File(folder,"commands")
+                batch.writeText("get \"${uri.path}\" data\n")
+                val host=uri.host
+                val port=if(uri.port==-1)22 else uri.port
+                require(port in 1..65535)
+                val result=runProgram(listOf("sftp","-oBatchMode=yes","-oStrictHostKeyChecking=yes","-P",port.toString(),"-b","commands","$user@$host"),folder)
+                check(result.first==0)
+                decodeText(File(folder,"data").inputStream().bounded(),"UTF-8").text
+            }finally{folder.deleteRecursively()}
+        }
+        else->error("Unsupported URL")
+    }
 }

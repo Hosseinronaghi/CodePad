@@ -90,7 +90,7 @@ class Session(val gateway: FileGateway) {
 }
 
 @Composable
-fun ObserveSession(s: Session, interval:Long) {
+fun ObserveSession(s: Session, interval:Long,writeThrough:Boolean) {
     DisposableEffect(s) {
         s.gateway.dropped = s::accept
         s.gateway.flush = s::flush
@@ -99,9 +99,13 @@ fun ObserveSession(s: Session, interval:Long) {
     s.docs.forEach { d ->
         key(d.id) {
             val snapshot=d.snapshot()
-            LaunchedEffect(snapshot,interval) {
+            LaunchedEffect(snapshot,interval,writeThrough) {
                 delay(interval)
+                if(d !in s.docs)return@LaunchedEffect
                 if(!s.gateway.writeDraft(d.id,snapshot)) s.notice="Recovery failed"
+                else if(writeThrough && !s.busy && d.isDirty && d.fileToken!=null && s.gateway.supportsFolders && d.field.composition==null && d.snapshot()==snapshot) {
+                    s.save(d)
+                }
             }
         }
     }

@@ -88,7 +88,7 @@ interface FileGateway {
     fun execute(document: EditorDocument, onResult: (String) -> Unit) { onResult("Code execution is not available on this platform.") }
     fun renameEntry(path:String,name:String):Boolean=false
     fun transfer(path:String, to:String,name:String,move:Boolean):Boolean=false
-    fun archive(path:String,extract:Boolean):Boolean=false
+    fun archive(path:String,extract:Boolean,folder:String):Boolean=false
     val supportsArchive get()=false
     fun createFolder(path: String, name: String): Boolean = false
     fun deleteEntry(path: String): Boolean = false

@@ -75,7 +75,7 @@ import androidx.compose.ui.unit.*
             if(g.supportsExecution)cmd("Run locally","اجرای محلی"){s.modal="run"}
             if(g.services){
                 cmd("Git and Terminal","گیت و ترمینال"){s.modal="console"}
-                cmd("WebDAV","WebDAV"){s.modal="dav"}
+                cmd("WebDAV / SFTP / FTP","WebDAV / SFTP / FTP"){s.modal="dav"}
                 cmd("AI assistant","دستیار کدنویسی"){s.modal="model"}
             }
             if(g.supportsFolders)cmd("View releases","بررسی نسخه‌های منتشرشده"){g.updates()}
@@ -150,6 +150,18 @@ fun EditorDocument.goto(n:Int) {
     }
     var query by remember(folder){ mutableStateOf("") }
     var remove by remember {mutableStateOf<FolderEntry?>(null)}
+    fun compress(path:String,extract:Boolean) {
+        val root=folder ?: return
+        if(loading)return
+        scope.launch {
+            loading=true
+            try {
+                val ok=withContext(Dispatchers.Default){g.archive(path,extract,root)}
+                s.notice=if(ok)"ZIP ✓" else "ZIP · ⚠"
+                s.refresh++
+            } finally {loading=false}
+        }
+    }
     var confirm by remember {mutableStateOf(false)}
     var adding by remember {mutableStateOf(false)}
     var name by remember {mutableStateOf("")}
@@ -161,7 +173,7 @@ fun EditorDocument.goto(n:Int) {
         if(folder!=null) {
             Row(Modifier.horizontalScroll(rememberScrollState())){
                 TextButton({s.modal="projectSearch"}){Text(tr("Find","یافتن"))}
-                if(g.supportsArchive) TextButton({s.notice=if(g.archive(folder,false)) "ZIP ✓" else "ZIP failed";s.refresh++}){Text("ZIP")}
+                if(g.supportsArchive) TextButton({compress(folder,false)}){Text("ZIP")}
                 TextButton({s.folder=s.parents.removeAt(s.parents.lastIndex)},enabled=s.parents.isNotEmpty()){Text("↑")}
                 TextButton({adding=true}){Text(tr("+ Folder","+ پوشه"))}
                 TextButton({s.refresh++}){Text("↻")}
@@ -238,7 +250,7 @@ fun EditorDocument.goto(n:Int) {
                 for(move in listOf(false,true))TextButton({
                     g.chooseFolder{dest->if(dest!=null)finish(g.transfer(entry.path,dest,name,move))}
                 },enabled=validLeaf(name)&&(!move||!opened)){Text(if(move)tr("Move to…","انتقال به…")else tr("Copy to…","کپی در…"))}
-                if(g.supportsArchive && entry.name.endsWith(".zip",true))TextButton({finish(g.archive(entry.path,true))}){Text(tr("Extract ZIP","استخراج ZIP"))}
+                if(g.supportsArchive && entry.name.endsWith(".zip",true))TextButton({compress(entry.path,true);remove=null}){Text(tr("Extract ZIP","استخراج ZIP"))}
                 TextButton({confirm=true},enabled=!opened){Text(tr("Delete","حذف"),color=MaterialTheme.colorScheme.error)}
             }
         }

@@ -44,7 +44,7 @@ private class DesktopGateway : FileGateway {
         true
     }.getOrDefault(false)
     override val supportsArchive=true
-    override fun archive(path:String,extract:Boolean) = runCatching {
+    override fun archive(path:String,extract:Boolean,folder:String) = runCatching {
         if(extract)unpack(File(path)) else pack(File(path))
         true
     }.getOrDefault(false)
