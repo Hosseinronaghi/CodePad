@@ -1,0 +1,22 @@
+name: Check Android release configuration
+on:
+  push:
+    branches: [feature/codepad-1.0]
+    paths: ['.github/workflows/signing-check.yml']
+permissions: {}
+jobs:
+  check:
+    environment: codepad-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check signing configuration without accessing key bytes
+        env:
+          SIGNER: ${{ secrets.CODEPAD_KEYSTORE_BASE64 != '' || secrets.CODEPAD_KEYSTORE != '' || secrets.CODEPAD_KEYSTORE_B64 != '' || secrets.CODEPAD_SIGNING_KEY != '' || secrets.CODEPAD_RELEASE_KEYSTORE != '' }}
+          COMMON: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' || secrets.KEYSTORE_BASE64 != '' || secrets.ANDROID_SIGNING_KEY != '' || secrets.RELEASE_KEYSTORE_BASE64 != '' || secrets.SIGNING_KEY != '' || secrets.KEYSTORE_FILE != '' || secrets.KEYSTORE != '' || secrets.ANDROID_KEYSTORE != '' || secrets.KEYSTORE_B64 != '' || secrets.DEBUG_KEYSTORE_BASE64 != '' || secrets.ANDROID_RELEASE_KEYSTORE != '' }}
+          RELATED: ${{ secrets.CODEPAD_STORE_PASSWORD != '' || secrets.CODEPAD_KEY_PASSWORD != '' || secrets.CODEPAD_KEY_ALIAS != '' || vars.CODEPAD_CERT_SHA256 != '' || secrets.KEYSTORE_PASSWORD != '' || secrets.KEY_ALIAS != '' || secrets.KEY_PASSWORD != '' }}
+        run: |
+          if [[ $SIGNER == true || $COMMON == true || $RELATED == true ]]; then
+            echo "Review existing configuration."
+          else
+            echo "No matching configuration."
+          fi
