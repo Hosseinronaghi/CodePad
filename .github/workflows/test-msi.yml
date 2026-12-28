@@ -17,13 +17,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download 40967896341 -R "$env:GITHUB_REPOSITORY" -n CodePad-Windows-MSI -D old
-          gh run download 52295770393 -R "$env:GITHUB_REPOSITORY" -n CodePad-Windows-MSI -D candidate
+          gh run download 52295770393 -R "$env:GITHUB_REPOSITORY" -n CodePad-Windows-MSI -D previous
+          gh run download 52302980340 -R "$env:GITHUB_REPOSITORY" -n CodePad-Windows-MSI -D candidate
       - name: Install original, upgrade, check registry and reopen a draft
         shell: pwsh
         run: |
           function Install-CodePadMsi([string]$Path,[string]$Expected) {
             $msi = (Get-ChildItem -Path $Path -Recurse -Filter *.msi -File).FullName
-            if ($Path -eq 'candidate' -and (Get-FileHash $msi).Hash -ne 'f73a55b04e15e8e0740dbb05de84a0f9740fd23876e95064463be62dd548161a') {throw 'Unexpected MSI'}
+            if ($Path -eq 'previous' -and (Get-FileHash $msi).Hash -ne 'f73a55b04e15e8e0740dbb05de84a0f9740fd23876e95064463be62dd548161a') {throw 'Unexpected MSI'}
+            if ($Path -eq 'candidate' -and (Get-FileHash $msi).Hash -ne '137cd3db3951d97ad73f492cf6f9f7bcfef92ddd9b39264f980aed2efd5bb679') {throw 'Unexpected MSI'}
             $setup = Start-Process msiexec.exe -ArgumentList ('/i "{0}" /qn /norestart /l*v {1}.log' -f $msi,$Path) -PassThru -Wait
             if ($setup.ExitCode -ne 0) {Get-Content "$Path.log" -Tail 30; throw "Installer exit $($setup.ExitCode)"}
             $apps = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -eq CodePad)
@@ -34,7 +36,8 @@ jobs:
           $draft = "$HOME\.codepad\recovery\37.draft"
           New-Item -ItemType Directory -Force (Split-Path $draft)
           [IO.File]::WriteAllText($draft,(@('memo.txt','','UTF-8','سلام CodePad') -join [char]10))
-          Install-CodePadMsi candidate '1.0.13'
+          Install-CodePadMsi previous '1.0.13'
+          Install-CodePadMsi candidate '1.0.14'
           if (-not (Test-Path $draft)) {throw 'Upgrade deleted recovery file'}
           $app = Start-Process "$env:ProgramFiles\CodePad\CodePad.exe" -PassThru
           for ($attempt=0; $attempt -lt 35; $attempt++) {
