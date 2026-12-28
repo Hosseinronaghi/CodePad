@@ -8,6 +8,8 @@ plugins {
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.android.application)
 }
+val buildNumber = providers.gradleProperty("codepad.build").get().toInt()
+val releaseName = providers.gradleProperty("codepad.version").get()
 kotlin {
     androidTarget {
         @OptIn(ExperimentalKotlinGradlePluginApi::class)
@@ -43,8 +45,14 @@ android {
         applicationId = "com.codepad.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = buildNumber
+        versionName = releaseName
+    }
+    buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-dev"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -57,7 +65,10 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "CodePad"
-            packageVersion = "1.0.0"
+            packageVersion = "1.0.$buildNumber"
+            windows { upgradeUuid = "7A669EAD-6A23-3CCF-9F92-CBBCA39D3175" }
+            macOS { bundleID = "com.codepad.editor" }
+            modules("java.prefs", "java.net.http", "jdk.crypto.ec", "jdk.charsets")
             description = "Cross-platform text and code editor"
         }
     }

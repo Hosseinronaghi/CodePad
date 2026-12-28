@@ -3,7 +3,7 @@ name: iOS Kotlin Framework
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/codepad-1.0]
     paths:
       - 'composeApp/**'
       - 'iosApp/**'

@@ -5,3 +5,11 @@ build/
 *.iml
 local.properties
 .DS_Store
+*.jks
+*.keystore
+*.p12
+*.pfx
+.env
+keystore.properties
+signing.properties
+.codex/
