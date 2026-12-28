@@ -35,6 +35,8 @@ jobs:
           gradle -p earlier :composeApp:assembleDebug
           gradle :composeApp:assembleRelease
           export PATH="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"):$PATH"
+          apksigner verify --print-certs earlier/composeApp/build/outputs/apk/debug/*.apk
+          if [ -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]; then export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"; fi
           # The only key used here is the ephemeral emulator debug key created above.
           printf 'android\nandroid\n' | python scripts/sign_update.py --unsigned composeApp/build/outputs/apk/release/*unsigned.apk --previous earlier/composeApp/build/outputs/apk/debug/*.apk --keystore "$HOME/.android/debug.keystore" --alias androiddebugkey --out emulator-only.apk
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d

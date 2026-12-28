@@ -9,10 +9,21 @@ def run(*args):
 
 def signer(tool, apk):
     data = run(tool, "verify", "--print-certs", str(apk))
-    pins = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$", data, re.M)
+    # Build-tools may add a platform version to the signer label.
+    # Only use a signer's certificate, never a key digest or source stamp.
+    pins = set()
+    for line in data.splitlines():
+        if not re.match(r"^\s*Signer\b",line,re.I):
+            continue
+        match = re.search(r"\bcertificate\s+SHA-?256\s+digest:\s*([0-9a-f: ]+)\s*$",line,re.I)
+        if match:
+            digest = re.sub(r"[: ]", "", match[1]).lower()
+            if len(digest) != 64:
+                raise ValueError("Invalid certificate fingerprint")
+            pins.add(digest)
     if len(pins) != 1:
-        raise ValueError("A single signer is required")
-    return pins[0].lower()
+        raise ValueError("One verified signer is required. Check apksigner verify --print-certs.")
+    return pins.pop()
 
 
 def package(tool, apk):

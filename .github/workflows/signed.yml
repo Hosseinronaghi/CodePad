@@ -36,7 +36,7 @@ jobs:
           unset STORE
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tools" sign --ks "$tmp/store" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out CodePad.apk composeApp/build/outputs/apk/release/*unsigned.apk
-          pin=$("$tools" verify --print-certs CodePad.apk | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          pin=$(python -c 'import sys; from scripts.sign_update import signer; print(signer(sys.argv[1], "CodePad.apk"))' "$tools")
           test "${#pin}" = 64
           test "$pin" = "$(echo "$EXPECTED" | tr -d ':' | tr A-F a-f)"
           sha256sum CodePad.apk > CodePad.apk.sha256
