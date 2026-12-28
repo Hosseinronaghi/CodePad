@@ -52,11 +52,13 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = releaseName
+        resValue("string","app_name","CodePad")
     }
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".preview"
             versionNameSuffix = "-dev"
+            resValue("string","app_name","CodePad Preview")
         }
     }
     compileOptions {

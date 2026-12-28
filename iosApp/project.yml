@@ -12,6 +12,10 @@ targets:
     deploymentTarget: '15.0'
     sources:
       - path: iosApp
+        excludes: [compose-resources]
+      - path: iosApp/compose-resources
+        type: folder
+        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.codepad.editor

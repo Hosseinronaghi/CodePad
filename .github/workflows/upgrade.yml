@@ -1,0 +1,73 @@
+name: Android preview upgrade
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/codepad-1.0]
+    paths: ['gradle.properties', '.github/workflows/upgrade.yml']
+permissions:
+  contents: read
+concurrency:
+  group: preview-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a9665dd88e0ccfb089d4a207c675cef0c613bc00
+          path: earlier
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Configure emulator and build two preview APKs
+        run: |
+          set -e
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager 'system-images;android-35;google_apis;x86_64' emulator
+          echo no | avdmanager create avd --name cp35 --package 'system-images;android-35;google_apis;x86_64'
+          emulator -avd cp35 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/avd.log 2>&1 &
+          gradle -p earlier :composeApp:assembleDebug
+          gradle :composeApp:assembleDebug
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          pkg=com.codepad.editor.preview
+          start(){
+            adb shell am start -W -n "$pkg/com.codepad.MainActivity"
+            sleep 7
+            adb shell pidof "$pkg"
+            adb exec-out screencap -p > "$1.png"
+            adb shell uiautomator dump /sdcard/screen.xml
+            adb exec-out cat /sdcard/screen.xml > "$1.xml"
+            grep -q 'CodePad' "$1.xml"
+          }
+          adb install earlier/composeApp/build/outputs/apk/debug/*.apk
+          start before
+          adb shell am force-stop "$pkg"
+          adb shell "run-as $pkg mkdir -p files/recovery"
+          echo '{"name":"upgrade.txt","text":"UpgradeCheck","encoding":"UTF-8","base":"","cursor":0}' | adb shell -T "run-as $pkg sh -c 'cat > files/recovery/119.draft'"
+          adb install -r composeApp/build/outputs/apk/debug/*.apk
+          start after
+          grep -q 'upgrade.txt' after.xml
+          grep -q 'UpgradeCheck' after.xml
+          adb shell am force-stop "$pkg"
+          start restart
+          grep -q 'UpgradeCheck' restart.xml
+          adb emu kill
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-UI
+          path: |
+            *.png
+            *.xml

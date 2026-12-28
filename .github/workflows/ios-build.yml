@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: codepad-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios-framework:
     runs-on: macos-latest
@@ -30,6 +34,11 @@ jobs:
         run: xcodebuild -version
       - name: Link iOS simulator Kotlin framework
         run: gradle --no-daemon --stacktrace :composeApp:linkDebugFrameworkIosSimulatorArm64
+      - name: Package Compose resources for Xcode
+        run: |
+          root=iosApp/iosApp/compose-resources/composeResources/com.codepad.assets
+          mkdir -p "$root"
+          cp -R composeApp/src/commonMain/composeResources/. "$root/"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project

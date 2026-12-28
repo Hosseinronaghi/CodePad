@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.*
             cmd("New file","فایل جدید"){s.create()}
             if(g.supportsOpen)cmd("Open file","باز کردن فایل"){g.open(s::accept)}
             cmd("New from template","جدید از الگو"){s.modal="templates"}
-            if(g.supportsOpen)cmd("Recents and favorites","اخیر و برگزیده"){s.modal="recent"}
+            if(g.supportsFolders)cmd("Recents and favorites","اخیر و برگزیده"){s.modal="recent"}
             if(s.folder!=null)cmd("Find in project","جست‌وجو در پروژه"){s.modal="projectSearch"}
             cmd("Save As","ذخیره با نام دیگر"){s.save(copy=true)}
             cmd("Undo","واگرد"){d.undo()}
