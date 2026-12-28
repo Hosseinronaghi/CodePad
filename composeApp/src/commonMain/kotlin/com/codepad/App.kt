@@ -31,9 +31,11 @@ private val stroke = Color(0xFF303A46)
 
 @Composable
 fun CodePadApp(gateway: FileGateway) {
-    val docs = remember { mutableStateListOf(EditorDocument(1L, "untitled.txt")) }
-    var activeId by remember { mutableLongStateOf(1L) }
-    var nextId by remember { mutableLongStateOf(2L) }
+    val session = remember(gateway) { Session(gateway) }
+    val docs = session.docs
+    var activeId by remember { mutableLongStateOf(session.id) }
+    var nextId by remember { mutableLongStateOf(docs.maxOf { it.id } + 1) }
+    ObserveSession(session,850)
     var query by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf("") }
     var regex by remember { mutableStateOf(false) }
@@ -69,33 +71,8 @@ fun CodePadApp(gateway: FileGateway) {
     val primaryAccent = if(darkMode) accent else Color(0xFF008967)
     val border = if(darkMode) stroke else Color(0xFFE0E6EF)
 
-    LaunchedEffect(gateway) {
-        if (!restored) {
-            restored = true
-            val recovered = gateway.readDrafts()
-            if (recovered.isNotEmpty()) {
-                docs.clear()
-                recovered.forEach {
-                    val doc = EditorDocument(it.id, it.name, "", it.token, it.encoding)
-                    doc.edit(TextFieldValue(it.text))
-                    docs.add(doc)
-                }
-                activeId = docs.first().id
-                nextId = (recovered.maxOfOrNull { it.id } ?: 1L) + 1
-            }
-        }
-    }
-    docs.forEach { doc ->
-        val text = doc.field.text
-        val name = doc.name
-        val token = doc.fileToken
-        val dirty = doc.isDirty
-        LaunchedEffect(doc.id, text, name, token, dirty) {
-            delay(850)
-            if (dirty) gateway.writeDraft(doc.id, DraftSnapshot(doc.id, name, text, token, doc.encoding))
-            else gateway.deleteDraft(doc.id)
-        }
-    }
+    LaunchedEffect(session.notice) { if(session.notice.isNotEmpty()) status = session.notice }
+    LaunchedEffect(activeId) { session.id = activeId }
     val active = docs.firstOrNull { it.id == activeId } ?: docs.first()
     val scheme = if (darkMode) darkColorScheme(primary = primaryAccent, onPrimary = bg, background = bg, onBackground = ink, surface = bar, onSurface = ink) else lightColorScheme(primary = primaryAccent, onPrimary = Color.White, background = bg, onBackground = ink, surface = bar, onSurface = ink)
     MaterialTheme(colorScheme = scheme) {
@@ -124,14 +101,7 @@ fun CodePadApp(gateway: FileGateway) {
                     }
                 }, enabled = gateway.supportsOpen) { Text("Open", color = if (gateway.supportsOpen) foreground else muted) }
                 TextButton(onClick = {
-                    val snapshot = active.field.text
-                    gateway.save(active) { token ->
-                        if (token != null) {
-                            active.markSaved(token, snapshot)
-                            if (!active.isDirty) gateway.deleteDraft(active.id)
-                            status = "Saved"
-                        } else status = "Save cancelled or failed"
-                    }
+                    session.save(active, false)
                 }) { Text("Save", color = primaryAccent) }
             }
             HorizontalDivider(color = border, thickness = 1.dp)
@@ -171,14 +141,7 @@ fun CodePadApp(gateway: FileGateway) {
                 TextButton(onClick = { foldedView = !foldedView }) { Text(if (foldedView) "Edit" else "Fold", fontSize = 12.sp) }
                 TextButton(onClick = { goToOpen = true }) { Text("Go to", fontSize = 12.sp) }
                 TextButton(onClick = {
-                    val snapshot = active.field.text
-                    gateway.saveAs(active) { token ->
-                        if (token != null) {
-                            active.markSaved(token, snapshot)
-                            if (!active.isDirty) gateway.deleteDraft(active.id)
-                            status = "Saved as new file"
-                        } else status = "Save As cancelled or failed"
-                    }
+                    session.save(active, true)
                 }) { Text("Save As", fontSize = 12.sp) }
                 TextButton(onClick = { gateway.chooseFolder { path -> if (path != null) { folderPath = path; folderOpen = true; folderRefresh++ } } }) { Text("Folder", fontSize = 12.sp) }
                 TextButton(onClick = { settingsOpen = true }) { Text("Settings", fontSize = 12.sp) }

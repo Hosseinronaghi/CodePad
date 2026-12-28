@@ -7,6 +7,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 
 class EditorDocument(val id: Long, initialName: String, initialText: String = "", initialToken: String? = null, initialEncoding: String = "UTF-8") {
     var encoding by mutableStateOf(initialEncoding)
+    var savedEncoding by mutableStateOf(initialEncoding)
+        private set
     var name by mutableStateOf(initialName)
     var field by mutableStateOf(TextFieldValue(initialText))
         private set
@@ -20,13 +22,13 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
         private set
     var canRedo by mutableStateOf(false)
         private set
-    val isDirty: Boolean get() = this.field.text != savedText
+    val isDirty: Boolean get() = this.field.text != savedText || encoding != savedEncoding
     val extension: String get() = name.substringAfterLast('.', "").lowercase()
 
     fun edit(next: TextFieldValue) {
         if (next == field) return
         if (next.text != field.text) {
-            if (undoStack.size >= 200) undoStack.removeFirst()
+            while (undoStack.isNotEmpty() && (undoStack.size >= 200 || undoStack.sumOf { it.text.length.toLong() } + field.text.length > 4_000_000)) undoStack.removeFirst()
             undoStack.addLast(field)
             redoStack.clear()
         }
@@ -45,7 +47,9 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
         field = redoStack.removeLast()
         syncHistory()
     }
-    fun markSaved(token: String, savedSnapshot: String) {
+    fun markSaved(token: String, savedSnapshot: String, newName: String = name, charset: String = encoding) {
+        name = newName
+        savedEncoding = charset
         fileToken = token
         savedText = savedSnapshot
     }
@@ -54,7 +58,9 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
         canRedo = redoStack.isNotEmpty()
     }
 }
-data class DraftSnapshot(val id: Long, val name: String, val text: String, val token: String?, val encoding: String = "UTF-8")
+data class DraftSnapshot(val id: Long, val name: String, val text: String, val token: String?, val encoding: String = "UTF-8",
+    val cursor: Int = 0, val base: String? = null, val originalEncoding: String = encoding)
+data class Revision(val date: String, val text: String)
 data class FolderEntry(val name: String, val path: String, val directory: Boolean)
 interface FileGateway {
     fun chooseFolder(onResult: (String?) -> Unit) = onResult(null)
@@ -67,7 +73,15 @@ interface FileGateway {
     fun getPreference(key: String, defaultValue: String): String = defaultValue
     fun setPreference(key: String, value: String) {}
     fun readDrafts(): List<DraftSnapshot> = emptyList()
-    fun writeDraft(id: Long, snapshot: DraftSnapshot) {}
+    fun writeDraft(id: Long, snapshot: DraftSnapshot): Boolean = false
+    fun revisions(token: String): List<Revision> = emptyList()
+    fun displayName(token: String): String? = null
+    fun identity(token: String) = token
+    var flush: () -> Unit
+        get() = {}
+        set(value) {}
+    val supportsFolders get() = supportsOpen
+    val error: String? get() = null
     fun deleteDraft(id: Long) {}
     val supportsOpen: Boolean
     fun open(onResult: (OpenedFile?) -> Unit)

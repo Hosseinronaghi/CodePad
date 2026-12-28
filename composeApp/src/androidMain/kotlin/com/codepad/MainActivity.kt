@@ -9,9 +9,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 
 class MainActivity : ComponentActivity() {
+    private var gateway: FileGateway? = null
+    override fun onStop() { gateway?.flush?.invoke(); super.onStop() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { CodePadApp(rememberAndroidFileGateway()) }
+        setContent { val files = rememberAndroidFileGateway(); SideEffect { gateway = files }; CodePadApp(files) }
     }
 }
 @Composable
@@ -34,7 +36,7 @@ fun rememberAndroidFileGateway(): FileGateway {
     val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         val result = uri?.let {
             runCatching {
-                val fileBytes = context.contentResolver.openInputStream(it)!!.use { stream -> stream.readBytes() }
+                val fileBytes = context.contentResolver.openInputStream(it)!!.use { stream -> stream.bounded() }
                 val selectedEncoding = context.getSharedPreferences("codepad_settings", android.content.Context.MODE_PRIVATE).getString("default_encoding", "UTF-8") ?: "UTF-8"
                 val decoded = decodeText(fileBytes, selectedEncoding)
                 val text = decoded.text
@@ -49,10 +51,11 @@ fun rememberAndroidFileGateway(): FileGateway {
         openCallback?.invoke(result); openCallback = null
     }
     val creator = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
-        val saved = uri?.let {
+        val saved = uri?.takeIf { saveCallback != null }?.let {
             runCatching {
                 val encoded = encodeText(pendingContent, pendingEncoding)
                 context.contentResolver.openOutputStream(it, "wt")!!.use { stream -> stream.write(encoded) }
+                runCatching { context.contentResolver.takePersistableUriPermission(it,3) }
                 it.toString()
             }.getOrNull()
         }
@@ -64,41 +67,13 @@ fun rememberAndroidFileGateway(): FileGateway {
             override fun getPreference(key: String, defaultValue: String): String = prefs.getString(key, defaultValue) ?: defaultValue
             override fun setPreference(key: String, value: String) { prefs.edit().putString(key, value).apply() }
             private val draftsDir = java.io.File(context.filesDir, "recovery")
-            override fun readDrafts(): List<DraftSnapshot> = draftsDir.listFiles()?.mapNotNull { file ->
-                runCatching {
-                    val contents = file.readText(Charsets.UTF_8)
-                    val lines = contents.split("\n", limit = 4)
-                    val knownEncodings = setOf("UTF-8", "UTF-8-BOM", "UTF-16LE", "UTF-16LE-BOM", "UTF-16BE", "UTF-16BE-BOM", "Windows-1252", "ISO-8859-1")
-                    if (lines.size >= 4 && lines[2] in knownEncodings)
-                        DraftSnapshot(file.nameWithoutExtension.toLong(), lines[0], lines[3], lines[1].ifEmpty { null }, lines[2])
-                    else {
-                        val old = contents.split("\n", limit = 3)
-                        if (old.size != 3) null else DraftSnapshot(file.nameWithoutExtension.toLong(), old[0], old[2], old[1].ifEmpty { null })
-                    }
-                }.getOrNull()
-            } ?: emptyList()
-            override fun writeDraft(id: Long, snapshot: DraftSnapshot) {
-                runCatching {
-                    draftsDir.mkdirs()
-                    val target = java.io.File(draftsDir, "$id.draft")
-                    val temp = java.io.File(draftsDir, "$id.tmp")
-                    val payload = snapshot.name.replace("\n", " ") + "\n" +
-                        (snapshot.token ?: "") + "\n" + snapshot.encoding + "\n" + snapshot.text
-                    java.io.FileOutputStream(temp).use { output ->
-                        output.write(payload.toByteArray(Charsets.UTF_8))
-                        output.fd.sync()
-                    }
-                    try {
-                        java.nio.file.Files.move(temp.toPath(), target.toPath(),
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                            java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-                    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                        java.nio.file.Files.move(temp.toPath(), target.toPath(),
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                    }
-                }
-            }
-            override fun deleteDraft(id: Long) { java.io.File(draftsDir, "$id.draft").delete() }
+            private val store = LocalStore(draftsDir)
+            override fun readDrafts() = store.drafts()
+            override fun writeDraft(id: Long, snapshot: DraftSnapshot) = store.write(snapshot)
+            override fun deleteDraft(id: Long) = store.delete(id)
+            override fun revisions(token: String) = store.revisions(token)
+            override var flush: () -> Unit = {}
+            override var error: String? = null
             override fun chooseFolder(onResult: (String?) -> Unit) {
                 folderCallback = onResult
                 folderPicker.launch(null)
@@ -128,7 +103,7 @@ fun rememberAndroidFileGateway(): FileGateway {
             }.getOrDefault(emptyList())
             override fun readEntry(path: String): OpenedFile? = runCatching {
                 val uri = Uri.parse(path)
-                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.bounded() }
                 val encoding = getPreference("default_encoding", "UTF-8")
                 val decoded = decodeText(bytes, encoding)
                 val name = context.contentResolver.query(uri,
@@ -150,20 +125,36 @@ fun rememberAndroidFileGateway(): FileGateway {
                 openCallback = onResult
                 opener.launch(arrayOf("*/*"))
             }
+            override fun displayName(token: String) = runCatching {
+                context.contentResolver.query(Uri.parse(token), arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }
+            }.getOrNull()
+            override fun identity(token: String) = runCatching {
+                Uri.parse(token).let { it.authority + "|" + android.provider.DocumentsContract.getDocumentId(it) }
+            }.getOrDefault(token)
             override fun saveAs(document: EditorDocument, onResult: (String?) -> Unit) {
+                error = null
                 pendingContent = document.field.text
                 pendingEncoding = document.encoding
                 saveCallback = onResult
                 creator.launch(document.name)
             }
             override fun save(document: EditorDocument, onResult: (String?) -> Unit) {
+                error = null
                 val token = document.fileToken
                 if (token != null) {
                     val result = runCatching {
                         val encoded = encodeText(document.field.text, document.encoding)
-                        context.contentResolver.openOutputStream(Uri.parse(token), "wt")!!.use { it.write(encoded) }
+                        require(encoded.size <= MAX_BYTES)
+                        val uri = Uri.parse(token)
+                        val old = context.contentResolver.openInputStream(uri)!!.bounded()
+                        checkBase(document,old)
+                        store.backup(token,old,document.savedEncoding)
+                        context.contentResolver.openOutputStream(uri,"wt")!!.use { it.write(encoded) }
+                        check(context.contentResolver.openInputStream(uri)!!.bounded().contentEquals(encoded)) { "Verification failed" }
                         token
-                    }.getOrNull()
+                    }.onFailure { error = it.message ?: "Save failed" }.getOrNull()
                     onResult(result)
                 } else {
                     pendingContent = document.field.text

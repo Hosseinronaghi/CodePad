@@ -1,0 +1,86 @@
+package com.codepad
+
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
+
+class Session(val gateway: FileGateway) {
+    val docs = mutableStateListOf<EditorDocument>()
+    var id by mutableLongStateOf(1L)
+    private var next = 1L
+    var notice by mutableStateOf("")
+    var busy by mutableStateOf(false)
+    val active get() = docs.first { it.id==id }
+    init {
+        val recovered = gateway.readDrafts()
+        docs.addAll(recovered.distinctBy { it.id }.map { it.restore() })
+        next = (docs.maxOfOrNull { it.id } ?: 0L)+1
+        if (docs.isEmpty()) create() else id = docs.firstOrNull { it.id.toString()==gateway.getPreference("active","") }?.id ?: docs.first().id
+    }
+    fun create(name:String = "untitled-$next.txt", content:String="") {
+        val doc = EditorDocument(next++,name,initialEncoding=gateway.getPreference("default_encoding","UTF-8"))
+        if (content.isNotEmpty()) doc.edit(androidx.compose.ui.text.input.TextFieldValue(content))
+        docs.add(doc)
+        id=doc.id
+    }
+    fun existing(path:String) = docs.firstOrNull { it.fileToken?.let(gateway::identity)==gateway.identity(path) }
+    fun accept(file:OpenedFile?) {
+        file ?: return
+        val found = file.token?.let(::existing)
+        if(found!=null) { id=found.id; return }
+        val d = EditorDocument(next++,file.name,file.text,file.token,file.encoding)
+        if(docs.size==1 && active.fileToken==null && !active.isDirty && active.field.text.isEmpty()) {
+            gateway.deleteDraft(id)
+            docs.clear()
+        }
+        docs.add(d)
+        id=d.id
+    }
+    fun close(d:EditorDocument) {
+        if(busy) return
+        gateway.deleteDraft(d.id)
+        docs.remove(d)
+        if(docs.isEmpty()) create() else if(id==d.id) id=docs.last().id
+    }
+    fun flush() {
+        for(d in docs) if(!gateway.writeDraft(d.id,d.snapshot())) notice="Recovery failed"
+        gateway.setPreference("active",id.toString())
+    }
+    fun save(d:EditorDocument=active, copy:Boolean=false, done:()->Unit={}) {
+        if(busy) return
+        val text=d.field.text
+        val charset=d.encoding
+        if(!gateway.writeDraft(d.id,d.snapshot())) { notice="Recovery failed"; return }
+        busy=true
+        val callback:(String?)->Unit = { token ->
+            busy=false
+            if(token!=null) {
+                d.markSaved(token,text,gateway.displayName(token) ?: d.name,charset)
+                notice=if(gateway.writeDraft(d.id,d.snapshot())) "Saved" else "Recovery failed"
+                if(!d.isDirty) done()
+            } else notice=gateway.error ?: "Save cancelled or failed"
+        }
+        try {
+            if(copy) gateway.saveAs(d,callback) else gateway.save(d,callback)
+        } catch (_:Exception) {
+            busy=false
+            notice="Save failed"
+        }
+    }
+}
+
+@Composable
+fun ObserveSession(s: Session, interval:Long) {
+    DisposableEffect(s) {
+        s.gateway.flush = s::flush
+        onDispose { s.flush(); s.gateway.flush={} }
+    }
+    s.docs.forEach { d ->
+        key(d.id) {
+            val snapshot=d.snapshot()
+            LaunchedEffect(snapshot,interval) {
+                delay(interval)
+                if(!s.gateway.writeDraft(d.id,snapshot)) s.notice="Recovery failed"
+            }
+        }
+    }
+}

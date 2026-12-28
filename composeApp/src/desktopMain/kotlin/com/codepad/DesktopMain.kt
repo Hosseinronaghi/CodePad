@@ -13,38 +13,25 @@ private class DesktopGateway : FileGateway {
     override fun getPreference(key: String, defaultValue: String): String = prefs.get(key, defaultValue)
     override fun setPreference(key: String, value: String) { prefs.put(key, value) }
     private val draftsDir = File(System.getProperty("user.home"), ".codepad/recovery")
-    override fun readDrafts(): List<DraftSnapshot> = draftsDir.listFiles()?.mapNotNull { file ->
-        runCatching {
-            val contents = file.readText(Charsets.UTF_8)
-            val lines = contents.split("\n", limit = 4)
-            val encodings = setOf("UTF-8", "UTF-8-BOM", "UTF-16LE", "UTF-16LE-BOM", "UTF-16BE", "UTF-16BE-BOM", "Windows-1252", "ISO-8859-1")
-            if (lines.size >= 4 && lines[2] in encodings)
-                DraftSnapshot(file.nameWithoutExtension.toLong(), lines[0], lines[3], lines[1].ifEmpty { null }, lines[2])
-            else {
-                val old = contents.split("\n", limit = 3)
-                if (old.size != 3) null else DraftSnapshot(file.nameWithoutExtension.toLong(), old[0], old[2], old[1].ifEmpty { null })
-            }
-        }.getOrNull()
-    } ?: emptyList()
-    override fun writeDraft(id: Long, snapshot: DraftSnapshot) {
-        runCatching {
-            draftsDir.mkdirs()
-            atomicWrite(File(draftsDir, "$id.draft"), snapshot.name.replace("\n", " ") + "\n" + (snapshot.token ?: "") + "\n" + snapshot.encoding + "\n" + snapshot.text)
-        }
-    }
-    override fun deleteDraft(id: Long) { File(draftsDir, "$id.draft").delete() }
+    private val store = LocalStore(draftsDir)
+    override fun readDrafts() = store.drafts()
+    override fun writeDraft(id: Long, snapshot: DraftSnapshot) = store.write(snapshot)
+    override fun deleteDraft(id: Long) = store.delete(id)
+    override fun revisions(token: String) = store.revisions(token)
+    override var flush: () -> Unit = {}
+    override var error: String? = null
     override fun chooseFolder(onResult: (String?) -> Unit) {
         val chooser = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY }
         onResult(if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.canonicalPath else null)
     }
     override fun listFolder(path: String): List<FolderEntry> = runCatching {
         File(path).listFiles()?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
-            ?.map { FolderEntry(it.name, it.canonicalPath, it.isDirectory) } ?: emptyList()
+            ?.filterNot { Files.isSymbolicLink(it.toPath()) }?.map { FolderEntry(it.name, it.canonicalPath, it.isDirectory) } ?: emptyList()
     }.getOrDefault(emptyList())
     override fun readEntry(path: String): OpenedFile? = runCatching {
         val file = File(path)
         require(file.isFile)
-        val result = decodeText(file.readBytes(), getPreference("default_encoding", "UTF-8"))
+        val result = decodeText(file.inputStream().bounded(), getPreference("default_encoding", "UTF-8"))
         OpenedFile(file.name, result.text, file.canonicalPath, result.encoding)
     }.getOrNull()
     override fun createFolder(path: String, name: String): Boolean {
@@ -98,43 +85,38 @@ private class DesktopGateway : FileGateway {
         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
             val file = chooser.selectedFile
             onResult(runCatching {
-                val decoded = decodeText(file.readBytes(), getPreference("default_encoding", "UTF-8"))
-                OpenedFile(file.name, decoded.text, file.absolutePath, decoded.encoding)
+                val decoded = decodeText(file.inputStream().bounded(), getPreference("default_encoding", "UTF-8"))
+                OpenedFile(file.name, decoded.text, file.canonicalPath, decoded.encoding)
             }.getOrNull())
         } else onResult(null)
     }
-    override fun saveAs(document: EditorDocument, onResult: (String?) -> Unit) {
-        val chooser = JFileChooser().apply { selectedFile = File(document.name) }
-        if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) {
-            onResult(null)
-            return
+    override fun displayName(token: String) = File(token).name
+    override fun saveAs(document: EditorDocument, onResult: (String?) -> Unit) = persist(document,true,onResult)
+    override fun save(document: EditorDocument, onResult: (String?) -> Unit) = persist(document,false,onResult)
+    private fun persist(document: EditorDocument, choose: Boolean, done: (String?) -> Unit) {
+        error = null
+        val path = document.fileToken
+        val file = if (!choose && path != null) File(path) else {
+            val picker = JFileChooser().apply { selectedFile = File(document.name) }
+            if (picker.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return done(null)
+            if (picker.selectedFile.exists() && javax.swing.JOptionPane.showConfirmDialog(null,
+                "Replace " + picker.selectedFile.name + "?", "CodePad", javax.swing.JOptionPane.YES_NO_OPTION) != 0) return done(null)
+            picker.selectedFile
         }
-        val file = chooser.selectedFile
-        onResult(runCatching {
-            atomicWriteBytes(file, encodeText(document.field.text, document.encoding))
-            file.absolutePath
-        }.getOrNull())
+        done(runCatching {
+            val target = file.canonicalFile
+            val data = encodeText(document.field.text,document.encoding)
+            require(data.size <= MAX_BYTES)
+            if (!choose && path != null) require(target.isFile) { "Missing file" }
+            if (target.exists()) {
+                val previous = target.inputStream().bounded()
+                if (target.path == path) checkBase(document,previous)
+                store.backup(target.path,previous,document.savedEncoding)
+            }
+            atomicWriteBytes(target,data)
+            target.path
+        }.onFailure { error = it.message ?: "Save failed" }.getOrNull())
     }
-    override fun save(document: EditorDocument, onResult: (String?) -> Unit) {
-        val file = if (document.fileToken != null) File(document.fileToken) else {
-            val chooser = JFileChooser().apply { selectedFile = File(document.name) }
-            if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) { onResult(null); return }
-            chooser.selectedFile
-        }
-        onResult(runCatching { atomicWriteBytes(file, encodeText(document.field.text, document.encoding)); file.absolutePath }.getOrNull())
-    }
-}
-private fun atomicWrite(file: File, content: String) = atomicWriteBytes(file, content.toByteArray(Charsets.UTF_8))
-
-private fun atomicWriteBytes(file: File, bytes: ByteArray) {
-    val parent = file.absoluteFile.parentFile
-    parent.mkdirs()
-    val temp = File.createTempFile(".codepad-", ".tmp", parent)
-    try {
-        temp.writeBytes(bytes)
-        try { Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
-        catch (_: java.nio.file.AtomicMoveNotSupportedException) { Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING) }
-    } finally { temp.delete() }
 }
 
 private fun runProgram(command: List<String>, folder: File): Pair<Int, String> {
@@ -161,7 +143,8 @@ private fun runProgram(command: List<String>, folder: File): Pair<Int, String> {
 }
 
 fun main() = application {
-    Window(onCloseRequest = ::exitApplication, title = "CodePad") {
-        CodePadApp(remember { DesktopGateway() })
+    val gateway = remember { DesktopGateway() }
+    Window(onCloseRequest = { gateway.flush(); exitApplication() }, title = "CodePad") {
+        CodePadApp(gateway)
     }
 }

@@ -23,8 +23,13 @@ kotlin {
         }
     }
     sourceSets {
+        for (target in listOf("androidMain", "desktopMain")) {
+            getByName(target).kotlin.srcDir("src/jvmShared/kotlin")
+        }
         commonMain.dependencies {
             implementation(compose.runtime)
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+            implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
             implementation(compose.foundation)
             implementation(compose.material3)
             implementation(compose.ui)

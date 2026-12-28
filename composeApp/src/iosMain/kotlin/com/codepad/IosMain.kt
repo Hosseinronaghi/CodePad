@@ -7,9 +7,16 @@ import platform.Foundation.NSUserDefaults
 private class IosDraftGateway : FileGateway {
     override fun getPreference(key: String, defaultValue: String): String = NSUserDefaults.standardUserDefaults.stringForKey(key) ?: defaultValue
     override fun setPreference(key: String, value: String) { NSUserDefaults.standardUserDefaults.setObject(value, forKey = key) }
-    override fun readDrafts(): List<DraftSnapshot> = emptyList()
-    override fun writeDraft(id: Long, snapshot: DraftSnapshot) {
-        NSUserDefaults.standardUserDefaults.setObject(snapshot.text, forKey = "recovery_$id")
+    private val prefs = NSUserDefaults.standardUserDefaults
+    override fun readDrafts() = prefs.dictionaryRepresentation().keys.filterIsInstance<String>().filter { it.startsWith("recovery_") }.mapNotNull { key ->
+        val id = key.removePrefix("recovery_").toLongOrNull() ?: return@mapNotNull null
+        val raw = prefs.stringForKey(key) ?: return@mapNotNull null
+        if (raw.startsWith("CP4:")) runCatching { decodeDraft(id,raw.drop(4)) }.getOrNull()
+        else DraftSnapshot(id,"recovered-$id.txt",raw,null)
+    }
+    override fun writeDraft(id: Long, snapshot: DraftSnapshot): Boolean {
+        NSUserDefaults.standardUserDefaults.setObject("CP4:" + snapshot.encode(), forKey = "recovery_$id")
+        return true
     }
     override fun deleteDraft(id: Long) {
         NSUserDefaults.standardUserDefaults.removeObjectForKey("recovery_$id")
