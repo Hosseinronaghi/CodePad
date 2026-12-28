@@ -11,6 +11,10 @@
 | 0.9.5 | Workspace import/export, pinch zoom, headless desktop UI checks and a preview upgrade workflow | No production migration is claimed. |
 | 1.0 RC | Local signing tool, bounded text macros, apply one edit to selected ranges, desktop native file drops, SFTP and anonymous FTP download, optional original-file autosave | SFTP needs the host in known_hosts, an installed OpenSSH client and configured key. FTP is for public files. No persistent interactive terminal. |
 
-## Before stable distribution
+## 1.0.0, build 14
 
-Verify a production-signed upgrade with user-owned test data, MSI and DMG upgrades, iOS device signing, large documents, mixed RTL and code input, real service credentials, failure recovery and remaining touch interactions. Validate retained files before uninstalling any legacy build. Track test results separately from package builds.
+This release adds one editable fold, interactive desktop stdin/stdout, single-file compiler checks, HTTPS WebDAV synchronization on desktop and Android, named rclone cloud backups, supported-device Android JavaScript execution, and a pinned Android release identity. The old previews and legacy debug keys are outside the new signing chain.
+
+## Further device and service validation
+
+Verify a production-signed upgrade with test data on physical Android hardware, DMG upgrades, iOS device signing, large documents, mixed RTL and code input, live provider logins and touch interactions. Validate retained files before uninstalling any legacy build. Track test results separately from package builds.
