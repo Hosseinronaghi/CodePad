@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.*
             TextButton({s.closing=null}){Text(tr("Cancel","لغو"))}
             TextButton({s.close(closing);s.closing=null}){Text(tr("Discard","دور انداختن"),color=MaterialTheme.colorScheme.error)}
         }})
+    ServiceDialog(s,close)
     ProjectDialog(s,close)
     LanguageDialogs(s,p,close)
     when(s.modal){
@@ -57,6 +58,12 @@ import androidx.compose.ui.unit.*
             cmd("Focus mode","حالت تمرکز"){s.focus=true}
             cmd("Preview","پیش‌نمایش زنده"){s.preview=!s.preview}
             if(g.supportsExecution)cmd("Run locally","اجرای محلی"){s.modal="run"}
+            if(g.services){
+                cmd("Git and Terminal","گیت و ترمینال"){s.modal="console"}
+                cmd("WebDAV","WebDAV"){s.modal="dav"}
+                cmd("AI assistant","دستیار کدنویسی"){s.modal="model"}
+            }
+            if(g.supportsFolders)cmd("View releases","بررسی نسخه‌های منتشرشده"){g.updates()}
             cmd("Settings","تنظیمات"){s.modal="settings"}
             a.forEach{(label,op)-> TextButton({close();op()},Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f))}}
         }

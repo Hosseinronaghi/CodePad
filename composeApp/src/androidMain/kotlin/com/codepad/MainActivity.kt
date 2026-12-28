@@ -139,6 +139,9 @@ fun rememberAndroidFileGateway(): FileGateway {
             override fun deleteEntry(path: String): Boolean = runCatching {
                 android.provider.DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(path))
             }.getOrDefault(false)
+            override fun updates(){
+                runCatching {context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(releases)))}
+            }
             override val embeddedWeb=true
             @Composable override fun Render(page:String) {
                 androidx.compose.ui.viewinterop.AndroidView(factory={ ctx -> android.webkit.WebView(ctx).apply {

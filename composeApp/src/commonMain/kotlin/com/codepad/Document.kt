@@ -73,6 +73,11 @@ interface FileGateway {
     val canBrowse get()=false
     fun openWeb(page:String):Boolean=false
     @androidx.compose.runtime.Composable fun Render(page:String) {}
+    val services get()=false
+    fun command(dir:String?,tool:String,input:String):String=error("Unavailable")
+    fun ask(endpoint:String,model:String,key:String,task:String,code:String):String=error("Unavailable")
+    fun remote(endpoint:String,user:String,pass:String,upload:String?):String=error("Unavailable")
+    fun updates() {}
     val supportsExecution: Boolean get() = false
     fun execute(document: EditorDocument, onResult: (String) -> Unit) { onResult("Code execution is not available on this platform.") }
     fun renameEntry(path:String,name:String):Boolean=false

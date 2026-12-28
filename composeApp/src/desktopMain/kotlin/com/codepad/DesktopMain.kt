@@ -56,6 +56,11 @@ private class DesktopGateway : FileGateway {
         val file = File(path)
         file.isFile && file.delete()
     }.getOrDefault(false)
+    override val services=true
+    override fun command(dir:String?,tool:String,input:String)=console(dir,tool,input)
+    override fun ask(endpoint:String,model:String,key:String,task:String,code:String)=askService(endpoint,model,key,task,code)
+    override fun remote(endpoint:String,user:String,pass:String,upload:String?)=dav(endpoint,user,pass,upload)
+    override fun updates(){runCatching{java.awt.Desktop.getDesktop().browse(java.net.URI(releases))}}
     override val canBrowse=true
     override fun openWeb(page:String)=runCatching {
         val temp=File.createTempFile("codepad-preview-",".html")
