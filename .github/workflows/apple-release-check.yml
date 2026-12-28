@@ -1,0 +1,100 @@
+name: Build CodePad v1.0.0 on macOS 26
+on:
+  push:
+    branches: [release/publish-v1.0.0]
+    paths: ['.github/workflows/apple-release-check.yml']
+permissions:
+  contents: read
+jobs:
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 68bfb94a7f156693373b15b2db8f26e9061492ec
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build macOS package
+        id: dmg
+        continue-on-error: true
+        run: gradle --no-daemon :composeApp:packageDmg
+      - name: Mount image and verify package metadata
+        if: steps.dmg.outcome == 'success'
+        id: image
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          dmg=$(find composeApp/build/compose/binaries/main/dmg -name '*.dmg' -print -quit)
+          hdiutil verify "$dmg"
+          root="$RUNNER_TEMP/CheckCodePad"
+          mkdir "$root"
+          hdiutil attach -nobrowse -readonly -mountpoint "$root" "$dmg"
+          trap 'hdiutil detach "$root"' EXIT
+          plist="$root/CodePad.app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.codepad.editor
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 1.0.14
+          file "$root/CodePad.app/Contents/MacOS/CodePad"
+          ditto "$root/CodePad.app" "$RUNNER_TEMP/CodePad.app"
+      - uses: actions/upload-artifact@v4
+        if: steps.image.outcome == 'success'
+        with:
+          name: CodePad-macOS-DMG
+          path: composeApp/build/compose/binaries/main/dmg/*.dmg
+          if-no-files-found: error
+      - name: Launch application and check draft recovery
+        if: steps.image.outcome == 'success'
+        id: launch
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.codepad/recovery"
+          draft="$HOME/.codepad/recovery/37.draft"
+          printf 'memo.txt\n\nUTF-8\nسلام CodePad' > "$draft"
+          "$RUNNER_TEMP/CodePad.app/Contents/MacOS/CodePad" > "$RUNNER_TEMP/launch.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for n in {1..35}; do
+            sleep 2
+            kill -0 "$pid" || break
+            if grep -Fq '"text":"سلام CodePad"' "$draft"; then
+              echo 'Persian draft migrated using the packaged macOS app.'
+              exit 0
+            fi
+          done
+          tail -30 "$RUNNER_TEMP/launch.log"
+          exit 1
+
+      - name: Check Xcode
+        run: xcodebuild -version
+      - name: Link iOS simulator Kotlin framework
+        run: gradle --no-daemon --stacktrace :composeApp:linkDebugFrameworkIosSimulatorArm64
+      - name: Package Compose resources for Xcode
+        run: |
+          root=iosApp/iosApp/compose-resources/composeResources/com.codepad.assets
+          mkdir -p "$root"
+          cp -R composeApp/src/commonMain/composeResources/. "$root/"
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Generate Xcode project
+        run: cd iosApp && xcodegen generate
+      - name: Compile simulator iOS app
+        run: xcodebuild -project iosApp/CodePad.xcodeproj -scheme CodePad -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES EXCLUDED_ARCHS=x86_64 build
+      - name: Upload simulator build
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CodePad-iOS-simulator-app
+          path: ~/Library/Developer/Xcode/DerivedData/**/Build/Products/Debug-iphonesimulator/CodePad.app/**
+          if-no-files-found: error
+
+      - name: Require a verified desktop package
+        if: always()
+        run: test "${{ steps.launch.outcome }}" = "success"
