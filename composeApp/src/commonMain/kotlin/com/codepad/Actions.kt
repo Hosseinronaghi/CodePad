@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.*
             TextButton({s.close(closing);s.closing=null}){Text(tr("Discard","دور انداختن"),color=MaterialTheme.colorScheme.error)}
         }})
     ProjectDialog(s,close)
+    LanguageDialogs(s,p,close)
     when(s.modal){
         "settings"->Settings(p,close)
         "commands"->Sheet(tr("Commands","فرمان‌ها"),close){
@@ -43,6 +44,14 @@ import androidx.compose.ui.unit.*
             cmd("Bookmarks","نشانک‌ها"){s.modal="marks"}
             cmd("Encoding and line endings","کدگذاری و پایان خط"){s.modal="encoding"}
             cmd("Local history","تاریخچهٔ فایل"){s.modal="history"}
+            cmd("Outline","فهرست توابع و بخش‌ها"){s.modal="outline"}
+            cmd("Bracket and JSON checks","بررسی پرانتزها و JSON"){s.modal="check"}
+            cmd("Format preview","پیش‌نمایش قالب‌بندی"){s.modal="format"}
+            cmd("Snippets","قطعه‌کدها"){s.modal="snippets"}
+            cmd("Compare","مقایسه با فایل دیگر"){s.modal="diff"}
+            cmd("Edit all occurrences","ویرایش همهٔ موارد انتخابی"){s.modal="occurrences"}
+            cmd("Move tab left","انتقال تب به چپ"){val n=s.docs.indexOf(d);if(n>0)s.docs.add(n-1,s.docs.removeAt(n))}
+            cmd("Move tab right","انتقال تب به راست"){val n=s.docs.indexOf(d);if(n<s.docs.lastIndex)s.docs.add(n+1,s.docs.removeAt(n))}
             cmd("Fold preview","جمع کردن کد"){s.modal="fold"}
             if(wide && s.docs.size>1) cmd("Split editor","ویرایش دو ستونه"){s.compare=if(s.compare==null)s.docs.firstOrNull{it!=d} else null}
             cmd("Focus mode","حالت تمرکز"){s.focus=true}

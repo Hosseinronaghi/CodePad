@@ -53,9 +53,16 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
         color=scheme.onSurface,textDirection=androidx.compose.ui.text.style.TextDirection.Ltr)
     val scope=rememberCoroutineScope()
     val light=scheme.background.luminance()>.5f
-    val transform=remember(d.extension,light){
+    val at=d.field.selection.start
+    val pairs=remember(txt,d.extension){if(txt.length<=80000)analyse(txt,d.extension).pairs else emptyMap()}
+    val match=if(at in pairs) at else if(at-1 in pairs) at-1 else -1
+    val transform=remember(d.extension,light,match,pairs){
         VisualTransformation { value ->
-            TransformedText(if(value.length>180000)value else highlighted(value.text,d.extension,light),OffsetMapping.Identity)
+            val shaded=if(value.length>180000)value else highlighted(value.text,d.extension,light)
+            TransformedText(if(match<0)shaded else buildAnnotatedString {
+                append(shaded)
+                for(i in listOfNotNull(match,pairs[match]))if(i in value.indices)addStyle(SpanStyle(background=scheme.primary.copy(alpha=.28f)),i,i+1)
+            },OffsetMapping.Identity)
         }
     }
     LaunchedEffect(scroll.value,x.value){d.vertical=scroll.value;d.horizontal=x.value}
@@ -139,7 +146,7 @@ fun indentInput(old:TextFieldValue,new:TextFieldValue,n:Int):TextFieldValue {
     val prefix=d.field.text.substring((end-40).coerceAtLeast(0),end).takeLastWhile{it.isLetterOrDigit()||it=='_'}
     if(prefix.length<2)return
     val words=remember(d.field.text,prefix){
-        (keywords.asSequence()+Regex("[a-zA-Z_][a-zA-Z0-9_]+").findAll(d.field.text).map{it.value})
+        ((wordsByLanguage[language(d.extension)] ?: keywords).asSequence()+Regex("[a-zA-Z_][a-zA-Z0-9_]+").findAll(d.field.text).map{it.value})
             .filter{it.length>prefix.length && it.startsWith(prefix,true)}.distinct().take(6).toList()
     }
     if(words.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState()).height(38.dp)){

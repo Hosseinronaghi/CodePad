@@ -13,18 +13,25 @@ internal val keywords = setOf(
     "int", "float", "double", "string", "void", "bool", "static", "using", "namespace", "struct", "enum"
 )
 fun highlighted(text: String, extension: String, light: Boolean = false): AnnotatedString {
-    if (extension !in setOf("kt", "kts", "py", "js", "jsx", "ts", "tsx", "java", "php", "c", "cpp", "h", "hpp", "cs", "go", "rs", "rb", "swift", "dart", "sql", "json", "yaml", "yml", "toml", "html", "htm", "xml", "css", "scss", "md", "sh", "bash", "ps1", "bat", "gradle")) return AnnotatedString(text)
-    val pattern = Regex("//[^\n]*|#[^\n]*|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\b[A-Za-z_][A-Za-z_0-9]*\\b|\\b\\d+(?:\\.\\d+)?\\b")
+    if (extension !in setOf("lua","rs","wiki","wikitext","mediawiki","kt", "kts", "py", "js", "jsx", "ts", "tsx", "java", "php", "c", "cpp", "h", "hpp", "cs", "go", "rs", "rb", "swift", "dart", "sql", "json", "yaml", "yml", "toml", "html", "htm", "xml", "css", "scss", "md", "sh", "bash", "ps1", "bat", "gradle")) return AnnotatedString(text)
+    val lang=language(extension)
+    val terms=wordsByLanguage[lang] ?: keywords
+    val pattern = when(lang) {
+        "wiki" -> Regex("""\{\{[^|}\n]+|\[\[[^|\]\n]+|</?ref[^>]*>|==[^\n]+==""")
+        "lua","sql" -> Regex("""--[^\n]*|"[^"\n]*"|'[^'\n]*'|\b[A-Za-z_][A-Za-z_0-9]*\b|\b\d+\b""")
+        else -> Regex("//[^\n]*|#[^\n]*|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\b[A-Za-z_][A-Za-z_0-9]*\\b|\\b\\d+(?:\\.\\d+)?\\b")
+    }
     return buildAnnotatedString {
         var cursor = 0
         for (match in pattern.findAll(text)) {
             append(text.substring(cursor, match.range.first))
             val item = match.value
             val color = when {
-                item.startsWith("//") || item.startsWith("#") -> if(light) Color(0xFF47634D) else Color(0xFF96AA97)
+                lang=="wiki" -> if(light) Color(0xff007254) else Color(0xff59e3ba)
+                item.startsWith("--") || item.startsWith("//") || item.startsWith("#") -> if(light) Color(0xFF47634D) else Color(0xFF96AA97)
                 item.startsWith("\"") || item.startsWith("'") -> if(light) Color(0xFF974B08) else Color(0xFFE3BD83)
                 item.firstOrNull()?.isDigit() == true -> if(light) Color(0xFF7133AA) else Color(0xFFB4A2E8)
-                item in keywords -> if(light) Color(0xFF075DA6) else Color(0xFF80B8F0)
+                item in terms || lang=="sql" && item.lowercase() in terms -> if(light) Color(0xFF075DA6) else Color(0xFF80B8F0)
                 else -> null
             }
             if (color == null) append(item) else withStyle(SpanStyle(color = color)) { append(item) }

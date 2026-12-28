@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
 
-val codeFont = compositionLocalOf { FontFamily.Monospace }
+val codeFont = compositionLocalOf<FontFamily> { FontFamily.Monospace }
 val rtl = compositionLocalOf { false }
 @Composable fun tr(en:String,fa:String) = if(rtl.current) fa else en
 class Prefs(val g: FileGateway) {

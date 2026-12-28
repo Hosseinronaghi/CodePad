@@ -11,9 +11,10 @@ fun detectFoldBlocks(text: String): List<FoldBlock> {
     var quote = '\u0000'
     var escaped = false
     var lineComment = false
-    for (char in text) {
+    for ((index,char) in text.withIndex()) {
         if (char == '\n') { line++; lineComment = false; escaped = false; continue }
         if (lineComment) continue
+        if (!inString && char=='/' && text.getOrNull(index+1)=='/') { lineComment=true; continue }
         if (inString) {
             if (escaped) escaped = false
             else if (char == '\\') escaped = true
