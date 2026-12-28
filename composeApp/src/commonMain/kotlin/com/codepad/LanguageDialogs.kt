@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 
 @Composable fun LanguageDialogs(s:Session,p:Prefs,close:()->Unit){
-    val d=s.active
+    val d=s.editing
     val src=d.field.text
     val lang=language(d.extension)
     val empty=tr("No results","موردی پیدا نشد")
@@ -22,6 +22,13 @@ import androidx.compose.ui.Modifier
             OutlinedTextField(custom,{custom=it.take(1000)},label={Text(tr("Personal snippet","قطعه‌کد شخصی"))})
             Button({p.set("snippet_$lang",custom);d.insert(custom);close()},enabled=custom.isNotEmpty()){Text(tr("Save and insert","ثبت و درج"))}
             (snippets[lang] ?: templates.values.toList()).forEach{v->TextButton({d.insert(v);close()}){Text(v,fontFamily=codeFont.current)}}
+        }
+        "multi"->Sheet(tr("Multiple selections","انتخاب‌های متعدد"),close){
+            var replacement by remember{mutableStateOf("")}
+            Text("× "+d.ranges.size)
+            OutlinedTextField(replacement,{replacement=it},label={Text(tr("New text","متن جدید"))})
+            Button({d.edit(replaceRanges(src,d.ranges.toList(),replacement));d.ranges.clear();close()}){Text(tr("Apply","اعمال"))}
+            TextButton({d.ranges.clear();close()}){Text(tr("Clear selections","پاک کردن انتخاب‌ها"))}
         }
         "occurrences"->Sheet(tr("Replace exact matches","جایگزینی موارد یکسان"),close){
             val word=src.substring(d.field.selection.min,d.field.selection.max)

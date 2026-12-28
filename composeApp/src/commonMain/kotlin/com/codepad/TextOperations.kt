@@ -19,6 +19,9 @@ fun countMatches(text: String, query: String): Int {
     return count
 }
 fun cursorLocation(text: String, offset: Int): Pair<Int, Int> {
-    val prefix = text.take(offset.coerceIn(0, text.length))
-    return (prefix.count { it == '\n' } + 1) to (prefix.length - prefix.lastIndexOf('\n'))
+    val limit=offset.coerceIn(0,text.length)
+    var row=1
+    var last=-1
+    for(i in 0 until limit)if(text[i]=='\n'){row++;last=i}
+    return row to limit-last
 }

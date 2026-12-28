@@ -64,6 +64,7 @@ fun palette(p:Prefs,system:Boolean): ColorScheme {
 }
 @Composable fun Settings(p:Prefs,close:()->Unit) {
     Sheet(tr("Settings","تنظیمات"),close) {
+        Text("CodePad · "+edition,color=MaterialTheme.colorScheme.primary)
         Options(p,tr("Language","زبان"),"language","fa",listOf("fa" to "فارسی","en" to "English"))
         Options(p,tr("Appearance","ظاهر"),"theme","system",listOf(
             "system" to tr("System","سیستم"),"dark" to "Midnight","light" to tr("Light","روشن"),

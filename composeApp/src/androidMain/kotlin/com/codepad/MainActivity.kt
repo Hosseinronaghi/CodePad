@@ -8,6 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var gateway: FileGateway? = null
@@ -20,6 +23,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun rememberAndroidFileGateway(): FileGateway {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val io = rememberCoroutineScope()
     var openCallback by remember { mutableStateOf<((OpenedFile?) -> Unit)?>(null) }
     var folderCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
     var saveCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
@@ -35,7 +39,10 @@ fun rememberAndroidFileGateway(): FileGateway {
         folderCallback = null
     }
     val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        val result = uri?.let {
+        val finish = openCallback
+        openCallback=null
+        io.launch {
+        val result = withContext(Dispatchers.IO){uri?.let {
             runCatching {
                 val fileBytes = context.contentResolver.openInputStream(it)!!.use { stream -> stream.bounded() }
                 val selectedEncoding = context.getSharedPreferences("codepad_settings", android.content.Context.MODE_PRIVATE).getString("default_encoding", "UTF-8") ?: "UTF-8"
@@ -49,18 +56,29 @@ fun rememberAndroidFileGateway(): FileGateway {
                 OpenedFile(name, text, it.toString(), decoded.encoding)
             }.getOrNull()
         }
-        openCallback?.invoke(result); openCallback = null
+        }
+        finish?.invoke(result)
+        }
     }
     val creator = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
-        val saved = uri?.takeIf { saveCallback != null }?.let {
+        val done=saveCallback ?: return@rememberLauncherForActivityResult
+        val content=pendingContent
+        val charset=pendingEncoding
+        saveCallback=null;pendingContent=""
+        io.launch {
+        val saved=withContext(Dispatchers.IO){uri?.let {
             runCatching {
-                val encoded = encodeText(pendingContent, pendingEncoding)
+                val encoded = encodeText(content, charset)
+                require(encoded.size <= MAX_BYTES)
                 context.contentResolver.openOutputStream(it, "wt")!!.use { stream -> stream.write(encoded) }
+                check(context.contentResolver.openInputStream(it)!!.bounded().contentEquals(encoded))
                 runCatching { context.contentResolver.takePersistableUriPermission(it,3) }
                 it.toString()
             }.getOrNull()
         }
-        saveCallback?.invoke(saved); saveCallback = null
+        }
+        done(saved)
+        }
     }
     return remember(opener, creator, folderPicker) {
         object : FileGateway {
@@ -132,7 +150,7 @@ fun rememberAndroidFileGateway(): FileGateway {
                 !move || (r.openInputStream(src)!!.bounded().contentEquals(bytes) && deleteEntry(path))
             }.getOrDefault(false)
             override fun createFolder(path: String, name: String): Boolean = runCatching {
-                require(name.isNotBlank() && '/' !in name && '\\' !in name)
+                require(validLeaf(name) && name.isNotBlank() && '/' !in name && '\\' !in name)
                 android.provider.DocumentsContract.createDocument(context.contentResolver,
                     parentUri(path), android.provider.DocumentsContract.Document.MIME_TYPE_DIR, name) != null
             }.getOrDefault(false)
@@ -141,6 +159,9 @@ fun rememberAndroidFileGateway(): FileGateway {
             }.getOrDefault(false)
             override fun updates(){
                 runCatching {context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(releases)))}
+            }
+            @Composable override fun OnBack(enabled:Boolean,action:()->Unit){
+                androidx.activity.compose.BackHandler(enabled=enabled,onBack=action)
             }
             override val embeddedWeb=true
             @Composable override fun Render(page:String) {
@@ -180,8 +201,11 @@ fun rememberAndroidFileGateway(): FileGateway {
                 error = null
                 val token = document.fileToken
                 if (token != null) {
-                    val result = runCatching {
-                        val encoded = encodeText(document.field.text, document.encoding)
+                    val snapshot=document.field.text
+                    val charset=document.encoding
+                    io.launch {
+                    val result = withContext(Dispatchers.IO) { runCatching {
+                        val encoded = encodeText(snapshot, charset)
                         require(encoded.size <= MAX_BYTES)
                         val uri = Uri.parse(token)
                         val old = context.contentResolver.openInputStream(uri)!!.bounded()
@@ -191,7 +215,9 @@ fun rememberAndroidFileGateway(): FileGateway {
                         check(context.contentResolver.openInputStream(uri)!!.bounded().contentEquals(encoded)) { "Verification failed" }
                         token
                     }.onFailure { error = it.message ?: "Save failed" }.getOrNull()
+                    }
                     onResult(result)
+                    }
                 } else {
                     pendingContent = document.field.text
                     pendingEncoding = document.encoding

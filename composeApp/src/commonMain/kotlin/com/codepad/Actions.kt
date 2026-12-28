@@ -1,10 +1,13 @@
 package com.codepad
 
 import androidx.compose.runtime.*
+import kotlinx.coroutines.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.input.*
@@ -12,7 +15,7 @@ import androidx.compose.ui.unit.*
 
 @Composable fun Dialogs(s:Session,p:Prefs,wide:Boolean) {
     val g=s.gateway
-    val d=s.active
+    val d=s.editing
     val close={s.modal=""}
     var value by remember(s.modal){mutableStateOf("")}
     val closing=s.closing
@@ -52,13 +55,23 @@ import androidx.compose.ui.unit.*
             cmd("Format preview","پیش‌نمایش قالب‌بندی"){s.modal="format"}
             cmd("Snippets","قطعه‌کدها"){s.modal="snippets"}
             cmd("Compare","مقایسه با فایل دیگر"){s.modal="diff"}
+            cmd(if(d.macro.recording)"Stop recording" else "Record macro",if(d.macro.recording)"پایان ضبط" else "ضبط ماکرو"){d.macro.toggle()}
+            if(!d.macro.recording && d.macro.available)cmd("Replay macro","اجرای ماکرو"){
+                d.macro.play(d.field)?.let(d::edit) ?: run {s.notice="Out of range"}
+            }
+            cmd("Add cursor or selection","افزودن مکان‌نما یا انتخاب"){
+                val r=d.field.selection
+                if(d.ranges.none{it==r || r.min<it.max && it.min<r.max})d.ranges.add(r)
+                s.notice="× "+d.ranges.size
+            }
+            if(d.ranges.isNotEmpty())cmd("Edit selected ranges","ویرایش انتخاب‌های متعدد"){s.modal="multi"}
             cmd("Edit all occurrences","ویرایش همهٔ موارد انتخابی"){s.modal="occurrences"}
             cmd("Move tab left","انتقال تب به چپ"){val n=s.docs.indexOf(d);if(n>0)s.docs.add(n-1,s.docs.removeAt(n))}
             cmd("Move tab right","انتقال تب به راست"){val n=s.docs.indexOf(d);if(n<s.docs.lastIndex)s.docs.add(n+1,s.docs.removeAt(n))}
             cmd("Fold preview","جمع کردن کد"){s.modal="fold"}
-            if(wide && s.docs.size>1) cmd("Split editor","ویرایش دو ستونه"){s.compare=if(s.compare==null)s.docs.firstOrNull{it!=d} else null}
+            if(wide && s.docs.size>1) cmd("Split editor","ویرایش دو ستونه"){s.secondFocused=false;s.compare=if(s.compare==null)s.docs.firstOrNull{it!=d} else null}
             cmd("Focus mode","حالت تمرکز"){s.focus=true}
-            cmd("Preview","پیش‌نمایش زنده"){s.preview=!s.preview}
+            cmd("Preview","پیش‌نمایش زنده"){s.secondFocused=false;s.preview=!s.preview}
             if(g.supportsExecution)cmd("Run locally","اجرای محلی"){s.modal="run"}
             if(g.services){
                 cmd("Git and Terminal","گیت و ترمینال"){s.modal="console"}
@@ -125,7 +138,16 @@ fun EditorDocument.goto(n:Int) {
 @Composable fun Explorer(s:Session,compact:Boolean){
     val g=s.gateway
     val folder=s.folder
-    val list=remember(folder,s.refresh){folder?.let(g::listFolder).orEmpty()}
+    val scope=rememberCoroutineScope()
+    var list by remember(folder){mutableStateOf(emptyList<FolderEntry>())}
+    var loading by remember(folder){mutableStateOf(false)}
+    LaunchedEffect(folder,s.refresh){
+        if(folder!=null) {
+            loading=true
+            list=withContext(Dispatchers.Default){g.listFolder(folder)}
+            loading=false
+        }
+    }
     var query by remember(folder){ mutableStateOf("") }
     var remove by remember {mutableStateOf<FolderEntry?>(null)}
     var confirm by remember {mutableStateOf(false)}
@@ -146,17 +168,46 @@ fun EditorDocument.goto(n:Int) {
             }
             OutlinedTextField(query,{query=it},placeholder={Text(tr("Filter","فیلتر"))},singleLine=true)
         } else {
-            TextButton({g.open{s.accept(it);if(compact)s.showFiles=false}}){Text(tr("Open file","باز کردن فایل"))}
+            LazyColumn(Modifier.weight(1f)) {
+                item {
+                    FilledTonalButton({g.open{s.accept(it);if(compact)s.showFiles=false}},Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Add,null,Modifier.size(18.dp))
+                        Text(tr("Open file","باز کردن فایل"))
+                    }
+                    HorizontalDivider(Modifier.padding(vertical=12.dp))
+                    Text(tr("Workspace","فضای کار"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(s.docs,key={it.id}) { doc->
+                    Surface(Modifier.fillMaxWidth().padding(vertical=2.dp),shape=MaterialTheme.shapes.small,
+                        color=if(doc==s.editing)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface){
+                        Row(Modifier.clickable{s.id=doc.id;s.secondFocused=false;if(compact)s.showFiles=false}.padding(9.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text(doc.extension.uppercase().take(4),color=MaterialTheme.colorScheme.primary,fontFamily=codeFont.current,fontSize=11.sp)
+                            Text("  "+doc.name,Modifier.weight(1f),fontFamily=codeFont.current,fontSize=12.sp,maxLines=1)
+                        }
+                    }
+                }
+                item {
+                    HorizontalDivider(Modifier.padding(vertical=12.dp))
+                    TextButton({s.modal="recent"}){Icon(Icons.Default.Star,null,Modifier.size(17.dp));Text("  "+tr("Recent & starred","اخیر و برگزیده"))}
+                    TextButton({s.modal="templates"}){Icon(Icons.Default.Add,null,Modifier.size(17.dp));Text("  "+tr("Templates","الگوها"))}
+                    TextButton({s.modal="history"}){Icon(Icons.Default.DateRange,null,Modifier.size(17.dp));Text("  "+tr("Local history","تاریخچهٔ فایل"))}
+                    TextButton({s.modal="commands"}){Icon(Icons.Default.Search,null,Modifier.size(17.dp));Text("  "+tr("Commands","فرمان‌ها")+"   Ctrl P")}
+                    TextButton({s.modal="settings"}){Icon(Icons.Default.Settings,null,Modifier.size(17.dp));Text("  "+tr("Settings","تنظیمات"))}
+                }
+            }
         }
-        LazyColumn {
+        if(loading)LinearProgressIndicator()
+        if(folder!=null) LazyColumn {
             items(list.filter { it.name.contains(query,true) }) { entry->
                 Row(verticalAlignment=Alignment.CenterVertically){
                     TextButton({
                         if(entry.directory && folder!=null){s.parents.add(folder);s.folder=entry.path}
                         else {
-                            val file=g.readEntry(entry.path)
+                            scope.launch {
+                            val file=withContext(Dispatchers.Default){g.readEntry(entry.path)}
                             if(file==null)s.notice=if(compact)"Open failed" else "Cannot read file"
                             else {s.accept(file);if(compact)s.showFiles=false}
+                            }
                         }
                     },Modifier.weight(1f)){Text((if(entry.directory)"▸ " else "")+entry.name,Modifier.weight(1f),fontFamily=codeFont.current,maxLines=2)}
                     if(!entry.directory)TextButton({remove=entry;name=entry.name;confirm=false}){Text("⋮")}

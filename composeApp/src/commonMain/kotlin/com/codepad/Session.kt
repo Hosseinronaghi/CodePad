@@ -15,6 +15,8 @@ class Session(val gateway: FileGateway) {
     var refresh by mutableIntStateOf(0)
     var output by mutableStateOf("")
     var preview by mutableStateOf(false)
+    var secondFocused by mutableStateOf(false)
+    val editing get()=compare?.takeIf{secondFocused && !preview && it!=active} ?: active
     var compare by mutableStateOf<EditorDocument?>(null)
     val parents = mutableStateListOf<String>()
     var focus by mutableStateOf(false)
@@ -24,7 +26,7 @@ class Session(val gateway: FileGateway) {
     fun requestClose(d:EditorDocument) { if(d.isDirty) closing=d else close(d) }
     var notice by mutableStateOf("")
     var busy by mutableStateOf(false)
-    val active get() = docs.first { it.id==id }
+    val active get() = docs.firstOrNull { it.id==id } ?: docs.first()
     init {
         val recovered = gateway.readDrafts()
         docs.addAll(recovered.distinctBy { it.id }.map { it.restore() })
@@ -62,7 +64,7 @@ class Session(val gateway: FileGateway) {
         for(d in docs) if(!gateway.writeDraft(d.id,d.snapshot())) notice="Recovery failed"
         gateway.setPreference("active",id.toString())
     }
-    fun save(d:EditorDocument=active, copy:Boolean=false, done:()->Unit={}) {
+    fun save(d:EditorDocument=editing, copy:Boolean=false, done:()->Unit={}) {
         if(busy) return
         val text=d.field.text
         val charset=d.encoding
@@ -90,8 +92,9 @@ class Session(val gateway: FileGateway) {
 @Composable
 fun ObserveSession(s: Session, interval:Long) {
     DisposableEffect(s) {
+        s.gateway.dropped = s::accept
         s.gateway.flush = s::flush
-        onDispose { s.flush(); s.gateway.flush={} }
+        onDispose { s.flush(); s.gateway.flush={};s.gateway.dropped={} }
     }
     s.docs.forEach { d ->
         key(d.id) {

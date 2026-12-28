@@ -12,7 +12,7 @@ import kotlinx.coroutines.*
 const val releases="https://github.com/Hosseinronaghi/CodePad/releases"
 @Composable fun ServiceDialog(s:Session,close:()->Unit){
     val g=s.gateway
-    val d=s.active
+    val d=s.editing
     val scope=rememberCoroutineScope()
     val mode=s.modal
     if(mode !in setOf("console","model","dav"))return

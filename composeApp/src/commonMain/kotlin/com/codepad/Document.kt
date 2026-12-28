@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.TextFieldValue
 
 class EditorDocument(val id: Long, initialName: String, initialText: String = "", initialToken: String? = null, initialEncoding: String = "UTF-8") {
+    val macro=EditMacro()
+    val ranges=androidx.compose.runtime.mutableStateListOf<androidx.compose.ui.text.TextRange>()
     val bookmarks = androidx.compose.runtime.mutableStateListOf<Int>()
     var vertical by mutableStateOf(0)
     var horizontal by mutableStateOf(0)
@@ -30,7 +32,9 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
 
     fun edit(next: TextFieldValue) {
         if (next == field) return
+        macro.record(field,next)
         if (next.text != field.text) {
+            ranges.clear()
             while (undoStack.isNotEmpty() && (undoStack.size >= 200 || undoStack.sumOf { it.text.length.toLong() } + field.text.length > 4_000_000)) undoStack.removeFirst()
             undoStack.addLast(field)
             redoStack.clear()
@@ -41,12 +45,14 @@ class EditorDocument(val id: Long, initialName: String, initialText: String = ""
     fun undo() {
         if (undoStack.isEmpty()) return
         redoStack.addLast(field)
+        ranges.clear()
         field = undoStack.removeLast()
         syncHistory()
     }
     fun redo() {
         if (redoStack.isEmpty()) return
         undoStack.addLast(field)
+        ranges.clear()
         field = redoStack.removeLast()
         syncHistory()
     }
@@ -99,6 +105,10 @@ interface FileGateway {
     val supportsFolders get() = supportsOpen
     val error: String? get() = null
     fun deleteDraft(id: Long) {}
+    var dropped: (OpenedFile)->Unit
+        get() = {}
+        set(value) {}
+    @androidx.compose.runtime.Composable fun OnBack(enabled:Boolean,action:()->Unit) {}
     val supportsOpen: Boolean
     fun open(onResult: (OpenedFile?) -> Unit)
     fun save(document: EditorDocument, onResult: (String?) -> Unit)

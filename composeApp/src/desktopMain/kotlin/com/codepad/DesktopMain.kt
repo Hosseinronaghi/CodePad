@@ -56,6 +56,7 @@ private class DesktopGateway : FileGateway {
         val file = File(path)
         file.isFile && file.delete()
     }.getOrDefault(false)
+    override var dropped:(OpenedFile)->Unit = {}
     override val services=true
     override fun command(dir:String?,tool:String,input:String)=console(dir,tool,input)
     override fun ask(endpoint:String,model:String,key:String,task:String,code:String)=askService(endpoint,model,key,task,code)
@@ -193,6 +194,22 @@ internal fun runProgram(command: List<String>, folder: File): Pair<Int, String> 
 fun main() = application {
     val gateway = remember { DesktopGateway() }
     Window(onCloseRequest = { gateway.flush(); exitApplication() }, title = "CodePad") {
+        androidx.compose.runtime.DisposableEffect(window) {
+            val previous=window.dropTarget
+            window.dropTarget=java.awt.dnd.DropTarget(window,object:java.awt.dnd.DropTargetAdapter(){
+                override fun drop(event:java.awt.dnd.DropTargetDropEvent) {
+                    val flavor=java.awt.datatransfer.DataFlavor.javaFileListFlavor
+                    if(!event.isDataFlavorSupported(flavor)){event.rejectDrop();return}
+                    event.acceptDrop(java.awt.dnd.DnDConstants.ACTION_COPY)
+                    val files=(event.transferable.getTransferData(flavor) as List<*>).filterIsInstance<File>().take(20)
+                    event.dropComplete(true)
+                    Thread {
+                        for(file in files)gateway.readEntry(file.path)?.let{doc->java.awt.EventQueue.invokeLater{gateway.dropped(doc)}}
+                    }.start()
+                }
+            })
+            onDispose {window.dropTarget=previous}
+        }
         CodePadApp(gateway)
     }
 }

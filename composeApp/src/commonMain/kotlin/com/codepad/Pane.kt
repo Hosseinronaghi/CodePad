@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.*
@@ -42,7 +43,7 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
     }
 }
 
-@Composable fun EditorPane(d:EditorDocument,p:Prefs,modifier:Modifier) {
+@Composable fun EditorPane(d:EditorDocument,p:Prefs,modifier:Modifier,focus:()->Unit) {
     val scheme=MaterialTheme.colorScheme
     val txt=d.field.text
     val lines=remember(txt){buildList {add(0);txt.forEachIndexed{i,c->if(c=='\n')add(i+1)}}}
@@ -59,11 +60,13 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
     val at=d.field.selection.start
     val pairs=remember(txt,d.extension){if(txt.length<=80000)analyse(txt,d.extension).pairs else emptyMap()}
     val match=if(at in pairs) at else if(at-1 in pairs) at-1 else -1
-    val transform=remember(d.extension,light,match,pairs,custom,custom?.get("keyword",""),custom?.get("numberColor","")){
+    val ranges=d.ranges.toList()
+    val transform=remember(ranges,d.extension,light,match,pairs,custom,custom?.get("keyword",""),custom?.get("numberColor","")){
         VisualTransformation { value ->
             val shaded=if(value.length>180000)value else highlighted(value.text,d.extension,light,custom)
-            TransformedText(if(match<0)shaded else buildAnnotatedString {
+            TransformedText(if(match<0 && ranges.isEmpty())shaded else buildAnnotatedString {
                 append(shaded)
+                for(r in ranges) if(r.max<=value.length)addStyle(SpanStyle(background=scheme.primary.copy(alpha=.30f)),r.min,r.max)
                 for(i in listOfNotNull(match,pairs[match]))if(i in value.indices)addStyle(SpanStyle(background=scheme.primary.copy(alpha=.28f)),i,i+1)
             },OffsetMapping.Identity)
         }
@@ -120,7 +123,7 @@ fun EditorDocument.insert(piece:String,back:Int=0) {
                             val input=completeBracket(d.field,next,p.flag("auto_brackets"))
                             d.edit(if(p.flag("auto_indent"))indentInput(d.field,input,p.get("indent","4").toInt()) else input)
                         },modifier=Modifier.defaultMinSize(minWidth,minHeight).then(if(wrap)Modifier.fillMaxWidth() else Modifier)
-                            .padding(12.dp).onPreviewKeyEvent {
+                            .padding(12.dp).onFocusChanged{if(it.isFocused)focus()}.onPreviewKeyEvent {
                                 if(it.type==KeyEventType.KeyDown && it.key==Key.Tab && !it.isShiftPressed){d.insert(" ".repeat(p.get("indent","4").toInt()));true}else false
                             },textStyle=style,visualTransformation=transform,cursorBrush=SolidColor(custom?.color("cursor",scheme.primary) ?: scheme.primary),
                             onTextLayout={layout=it},decorationBox={inner->

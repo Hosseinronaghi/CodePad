@@ -32,7 +32,7 @@ import kotlinx.coroutines.delay
     val s=remember(gateway){Session(gateway)}
     val p=remember(gateway){Prefs(gateway)}
     ObserveSession(s,(p.get("interval","1").toLongOrNull() ?: 1)*1000)
-    val d=s.active
+    val d=s.editing
     val family=FontFamily(Font(Res.font.vazirmatn))
     val font=FontFamily(Font(Res.font.jetbrainsmono))
     val scheme=palette(p,isSystemInDarkTheme())
@@ -64,9 +64,17 @@ import kotlinx.coroutines.delay
                     }
                 }) {
                 val wide=maxWidth>=760.dp
+                gateway.OnBack((s.showFiles && !wide) || s.focus || s.search || s.preview){
+                    when {
+                        s.showFiles && !wide -> s.showFiles=false
+                        s.search -> s.search=false
+                        s.focus -> s.focus=false
+                        else -> s.preview=false
+                    }
+                }
                 var panel by remember{mutableFloatStateOf(232f)}
                 val density=LocalDensity.current.density
-                LaunchedEffect(wide) { s.showFiles=wide && gateway.supportsFolders }
+                LaunchedEffect(wide) { s.secondFocused=false; s.showFiles=wide && gateway.supportsFolders }
                 Column(Modifier.fillMaxSize()){
                     if(!s.focus) {
                         Row(Modifier.fillMaxWidth().background(scheme.surface).height(50.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -80,7 +88,7 @@ import kotlinx.coroutines.delay
                                 Tool(Icons.Default.Settings,tr("Settings","تنظیمات")){s.modal="settings"}
                             }
                             Tool(Icons.Default.Search,tr("Find","جست‌وجو")){s.search=!s.search}
-                            TextButton({s.save()},enabled=!s.busy){Text(tr("Save","ذخیره"))}
+                            Button({s.save()},enabled=!s.busy,shape=MaterialTheme.shapes.small,contentPadding=PaddingValues(horizontal=12.dp,vertical=2.dp)){Text(tr("Save","ذخیره"))}
                             Tool(Icons.Default.MoreVert,tr("Commands","فرمان‌ها")){s.modal="commands"}
                         }
                         HorizontalDivider()
@@ -97,11 +105,11 @@ import kotlinx.coroutines.delay
                             if(s.search) SearchBar(s,d)
                             if(s.preview && !wide)PreviewPane(s,Modifier.fillMaxWidth().weight(.75f))
                             Row(Modifier.weight(1f)) {
-                                key(d.id){EditorPane(d,p,Modifier.weight(1f))}
+                                key(s.active.id){EditorPane(s.active,p,Modifier.weight(1f)){s.secondFocused=false}}
                                 val other=s.compare
-                                if(s.preview && wide)PreviewPane(s,Modifier.weight(1f).fillMaxHeight()) else if(wide && other!=null && other!=d){
+                                if(s.preview && wide)PreviewPane(s,Modifier.weight(1f).fillMaxHeight()) else if(wide && other!=null && other!=s.active){
                                     VerticalDivider()
-                                    key("second",other.id){EditorPane(other,p,Modifier.weight(1f))}
+                                    key("second",other.id){EditorPane(other,p,Modifier.weight(1f)){s.secondFocused=true}}
                                 }
                             }
                             if(!wide && p.flag("symbols") && !s.focus) ExtraKeys(d,p)
@@ -112,7 +120,7 @@ import kotlinx.coroutines.delay
                         Row(Modifier.fillMaxWidth().background(scheme.surface).height(34.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
                             Text("Ln ${pos.first}  Col ${pos.second}",Modifier.clickable{s.modal="go"},fontFamily=font,fontSize=11.sp,color=scheme.primary)
                             Spacer(Modifier.width(8.dp))
-                            Text(if(s.focus) tr("Exit focus","خروج از تمرکز") else if(d.isDirty) tr("Edited","ویرایش‌شده") else d.extension.uppercase(),
+                            Text(if(d.macro.recording && !s.focus)"● REC" else if(s.focus) tr("Exit focus","خروج از تمرکز") else if(d.isDirty) tr("Edited","ویرایش‌شده") else d.extension.uppercase(),
                                 Modifier.weight(1f).clickable{s.focus=!s.focus},maxLines=1,color=scheme.onSurfaceVariant,fontSize=12.sp)
                             Text(d.encoding+" · "+if("\r\n" in d.field.text)"CRLF" else "LF",Modifier.clickable{s.modal="encoding"},color=scheme.primary,fontSize=11.sp)
                         }
@@ -148,12 +156,12 @@ import kotlinx.coroutines.delay
         LazyRow(Modifier.fillMaxWidth().height(43.dp).background(scheme.surface),state=list) {
             items(s.docs,key={it.id}) { d ->
                 val selected=s.id==d.id
-                Column(Modifier.pointerInput(d.id){
+                Column(Modifier.width(IntrinsicSize.Max).pointerInput(d.id){
                     var dy=0f
                     detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(dy < -28.dp.toPx())s.requestClose(d)}){_,delta->dy+=delta}
                 }.background(if(selected) scheme.background else scheme.surface)) {
-                    Box(Modifier.height(2.dp).width(40.dp).background(if(selected)scheme.primary else Color.Transparent))
-                    Row(Modifier.clickable{s.id=d.id}.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.height(2.dp).fillMaxWidth().background(if(selected)scheme.primary else Color.Transparent))
+                    Row(Modifier.clickable{s.secondFocused=false;s.id=d.id}.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
                         if(d.isDirty) Text("● ",color=scheme.primary,fontSize=10.sp)
                         Text(d.name,Modifier.widthIn(max=190.dp),color=if(selected)scheme.onSurface else scheme.onSurfaceVariant,
                             maxLines=1,fontFamily=codeFont.current,fontSize=12.sp,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
